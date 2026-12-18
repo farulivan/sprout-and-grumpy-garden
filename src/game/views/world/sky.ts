@@ -215,21 +215,26 @@ export function bakeSky(scene: Scene) {
     290,
     290,
     (c) => {
-      const n = 14;
+      // every ray is the same wedge again and again, each a little narrower, so that it has no edge
+      const n = 12,
+        soft = 7;
       for (let i = 0; i < n; i++) {
         const a = (i / n) * TAU,
-          len = i % 2 ? 196 : 284,
-          half = i % 2 ? 0.055 : 0.085;
-        c.fillStyle = radial(c, 0, 0, len, [
-          [0, 'rgba(255,246,198,0)'],
-          [0.16, 'rgba(255,246,198,0.62)'],
-          [1, 'rgba(255,246,198,0)'],
-        ]);
-        c.beginPath();
-        c.moveTo(0, 0);
-        c.arc(0, 0, len, a - half, a + half);
-        c.closePath();
-        c.fill();
+          len = i % 2 ? 214 : 284,
+          half = i % 2 ? 0.085 : 0.13;
+        for (let k = 1; k <= soft; k++) {
+          c.fillStyle = radial(c, 0, 0, len, [
+            [0, 'rgba(255,247,214,0)'],
+            [0.16, 'rgba(255,247,214,0.15)'],
+            [0.5, 'rgba(255,247,214,0.07)'],
+            [1, 'rgba(255,247,214,0)'],
+          ]);
+          c.beginPath();
+          c.moveTo(0, 0);
+          c.arc(0, 0, len, a - (half * k) / soft, a + (half * k) / soft);
+          c.closePath();
+          c.fill();
+        }
       }
     },
     HAZY,
@@ -318,10 +323,11 @@ export class Sky {
     );
     this.raysUnit = unit('sun-rays');
     this.rainbow = part(scene, 'rainbow', 430, 500).setAlpha(0);
-    this.glow = part(scene, 'sun-glow', SUN.x, SUN.y).setBlendMode(BlendModes.ADD);
+    // its light is screened over the sky: added to it, the blue would turn cyan
+    this.glow = part(scene, 'sun-glow', SUN.x, SUN.y).setBlendMode(BlendModes.SCREEN);
     this.glowUnit = unit('sun-glow');
-    this.rays = part(scene, 'sun-rays', SUN.x, SUN.y).setBlendMode(BlendModes.ADD);
-    this.rays2 = part(scene, 'sun-rays', SUN.x, SUN.y).setBlendMode(BlendModes.ADD);
+    this.rays = part(scene, 'sun-rays', SUN.x, SUN.y).setBlendMode(BlendModes.SCREEN);
+    this.rays2 = part(scene, 'sun-rays', SUN.x, SUN.y).setBlendMode(BlendModes.SCREEN);
     this.disc = part(scene, 'sun-disc', SUN.x, SUN.y);
     this.face = part(scene, faceKey('sun', 'happy'), SUN.x, SUN.y + 3);
     this.clouds = CLOUDS.map(([shape, x, y, size, speed, alpha]) => ({
