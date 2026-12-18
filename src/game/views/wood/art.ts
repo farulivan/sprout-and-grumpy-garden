@@ -6,11 +6,14 @@
 import type { Scene } from 'phaser';
 import { WOOD } from '../../../chapters';
 import { GROUND, TAU } from '../../../config';
+import { MO_PLATFORMS } from '../../../sim/bosses/mo';
 import { STAGES } from '../../../sim/stage/stages';
 import { bake, HAZY, SOFT } from '../../art/bake';
 import { mix, rgba } from '../../art/color';
 import {
+  behind,
   blade,
+  brush,
   circle,
   ellipse,
   FONT,
@@ -19,31 +22,30 @@ import {
   leaf,
   line,
   linear,
+  lobe,
+  lobeRow,
+  lobes,
+  melt,
   radial,
+  repeat,
   roundRect,
   seeded,
+  sweep,
+  swell,
+  taper,
+  wave,
   type Ctx,
+  type Pt,
   type Stops,
 } from '../../art/draw';
 import { drawFace } from '../../art/face';
-import {
-  drawGroundEnd,
-  drawGroundStrip,
-  drawLog,
-  drawPit,
-  drawThorns,
-  GROUND_BOTTOM,
-  GROUND_TOP,
-  repeat,
-  TILE,
-  wave,
-  type GroundLook,
-} from '../stage/art';
-import { MO_PLATFORMS } from '../../../sim/bosses/mo';
-import { bakeWoodEnemies } from './enemyArt';
 import { drawCap, MO_PALETTE, stalkPath } from '../mo/art';
 import { bakeMo } from '../mo/bake';
 import { drawWholeFace } from '../mo/face';
+import { bakeSoil } from '../hazards/art';
+import { bakeStageGround, drawLog, drawThorns, layoutSizes, type LogLook } from '../stage/art';
+import { cushion, drawFrontGrass, moss, TILE, type GroundLook } from '../world/turf';
+import { bakeWoodEnemies } from './enemyArt';
 
 export const FOREST_P = 1920; // the far and middle trees repeat every this many pixels
 export const NEAR_P = 1024; // ...the near ones
@@ -64,30 +66,25 @@ const SHROOM_COLOURS: readonly (readonly [string, string, string, string])[] = [
 const MOSS: GroundLook = {
   soil: ['#55406a', '#3c2c54', '#281c3e'],
   seam: '#170f28',
-  specks: ['rgba(160,140,200,0.4)', 'rgba(20,12,36,0.45)'],
+  specks: ['#a08cc8', '#140c24'],
   stone: ['#b2b1cf', '#73729c', '#4c4c74'],
-  stoneShade: '#120b22',
   root: '#93a9ba',
-  turfShade: 'rgba(18,10,34,0.62)',
-  turfShadeOff: 'rgba(18,10,34,0)',
-  bottomOff: 'rgba(10,6,24,0)',
-  bottom: 'rgba(10,6,24,0.48)',
+  shade: '#0d0718',
   blades: ['#2f8f78', '#3fa886', '#287a6c', '#58c49a'],
   turf: ['#7fe0ac', '#46b08a', '#2a7f72'],
-  turfLit: 'rgba(180,250,208,0.6)',
-  turfDark: 'rgba(18,84,84,0.6)',
+  turfLit: '#b4fad0',
   turfEdge: '#14524f',
   turfTop: '#d0ffe0',
-  face: ['#584470', '#3e2e58', '#2a1e40'],
-  faceShadeOff: 'rgba(14,8,28,0)',
-  faceShade: 'rgba(14,8,28,0.55)',
-  faceLine: '#1a1030',
-  faceRoot: '#8c9cb2',
-  lipBlades: ['#46b08a', '#2f8f78'],
   pit: ['#2c2148', '#191132', '#0a0618'],
-  pitSpeck: 'rgba(110,90,160,0.3)',
-  pitLip: 'rgba(6,3,14,0.72)',
-  pitLipOff: 'rgba(6,3,14,0)',
+};
+
+const DUSK_LOG: LogLook = {
+  bark: ['#98768a', '#664a6c', '#3a2a4c'],
+  groove: '#241633',
+  cut: ['#f0d9b4', '#c9a888', '#96745f'],
+  ring: '#8a6652',
+  pen: INK,
+  cap: ['#c8fbff', '#58cfe8', '#2a7fb8'],
 };
 
 // ---- mushrooms ----
@@ -182,19 +179,33 @@ function glowShroom(c: Ctx, x: number, y: number, h: number, kind: number, fade:
 
 // ---- the trees ----
 
-// A trunk from `bottom` up to `top`, flaring at the roots and leaning a little.
-function trunk(c: Ctx, x: number, bottom: number, top: number, w: number, lean: number) {
-  const mid = (top + bottom) / 2;
+interface Trunk {
+  x: number; // the middle of its foot
+  foot: number;
+  top: number;
+  w: number;
+  lean: number; // how far its top is to one side
+}
+// Where a trunk's bark is at height y: u goes from -1, its left edge, to 1, its right. Roots flare out at the
+// foot, and it gets slowly thinner going up.
+function bark({ x, foot, top, w, lean }: Trunk, u: number, y: number): Pt {
+  const h = Math.max(0, foot - y),
+    up = h / (foot - top);
+  return [x + lean * up ** 1.3 + u * w * (0.5 - 0.14 * up + 0.55 * Math.exp(-h / 16)), y];
+}
+function trunkPath(c: Ctx, t: Trunk) {
+  const ys: number[] = [];
+  for (let y = t.foot; y > t.top; y -= t.foot - y < 60 ? 3 : 14) ys.push(y);
+  ys.push(t.top);
   c.beginPath();
-  c.moveTo(x - w * 1.05, bottom);
-  c.bezierCurveTo(x - w * 0.55, bottom - 36, x - w * 0.5 + lean * 0.3, mid, x - w * 0.36 + lean, top);
-  c.lineTo(x + w * 0.36 + lean, top);
-  c.bezierCurveTo(x + w * 0.5 + lean * 0.3, mid, x + w * 0.55, bottom - 36, x + w * 1.05, bottom);
+  for (const y of ys) c.lineTo(...bark(t, -1, y));
+  for (const y of ys.reverse()) c.lineTo(...bark(t, 1, y));
   c.closePath();
 }
 
-// One layer of forest in one colour, which paints what's been drawn from top to bottom: the farther, the paler
-// toward the light on the horizon. `h` is how far down its ground starts at the strip's x.
+// One layer of forest in one colour, which paints what's been drawn from top to bottom: the farther, the
+// paler toward the light on the horizon. `ground` is how far down its ground starts at the strip's x. Returns
+// its trunks.
 function forest(
   c: Ctx,
   P: number,
@@ -202,49 +213,56 @@ function forest(
   o: {
     trees: number;
     width: readonly [number, number];
-    leaves: number; // how deep the mass of leaves overhead hangs
+    leaves?: number; // how deep the mass of leaves overhead hangs, if it has one
     ground: (x: number) => number;
     stops: Stops;
     branches?: number;
   },
-) {
-  const rand = seeded(seed);
+): Trunk[] {
+  const rand = seeded(seed),
+    { leaves = 0 } = o,
+    trunks: Trunk[] = [];
   c.fillStyle = '#000';
   for (let i = 0; i < o.trees; i++) {
     const x = ((i + rand() * 0.8) / o.trees) * P,
       w = o.width[0] + rand() * (o.width[1] - o.width[0]),
       lean = (rand() - 0.5) * 34,
-      y = o.ground(x) + 10;
+      foot = o.ground(x) + 10,
+      tree: Trunk = { x, foot, top: -10, w, lean };
+    trunks.push(tree);
     repeat(P, (dx) => {
-      trunk(c, x + dx, y, -10, w, lean);
+      trunkPath(c, { ...tree, x: x + dx });
       c.fill();
     });
     for (let b = 0; b < (o.branches ?? 0); b++) {
-      const by = o.leaves + rand() * (y - o.leaves) * 0.45,
+      const by = leaves + rand() * (foot - leaves) * 0.45,
         side = rand() < 0.5 ? -1 : 1,
-        len = 40 + rand() * 90,
-        rise = 20 + rand() * 50;
+        len = 46 + rand() * 90,
+        rise = 24 + rand() * 50,
+        [bx] = bark(tree, 0, by);
+      // a branch thinning out to its tip, with a smaller one off it
       repeat(P, (dx) => {
-        c.beginPath();
-        c.moveTo(x + dx + lean * 0.5, by);
-        c.quadraticCurveTo(x + dx + side * len * 0.6, by - rise * 0.2, x + dx + side * len, by - rise);
-        c.lineWidth = w * 0.26;
-        c.lineCap = 'round';
-        c.strokeStyle = '#000';
-        c.stroke();
+        const at = (u: number, v: number): Pt => [bx + dx + side * len * u, by - rise * v];
+        brush(c, at(0, -0.3), at(0.5, 0.1), at(1, 1), taper(w * 0.4, 1.6));
+        c.fill();
+        brush(c, at(0.46, 0.18), at(0.66, 0.2), at(0.94, 0.3), taper(w * 0.18, 1.2));
+        c.fill();
       });
     }
   }
-  // the mass of leaves overhead
-  for (let x = 0; x < P; x += 26 + rand() * 30) {
-    const r = 26 + rand() * 40,
-      y = o.leaves * (0.3 + rand() * 0.7) - r * 0.2;
-    repeat(P, (dx) => {
-      circle(c, x + dx, y, r);
+  // the mass of leaves overhead: big billows with smaller ones along them
+  if (leaves)
+    for (const [down, wide, deep] of [
+      [0.28, [100, 190], [0.3, 0.72]],
+      [0.34, [38, 80], [0.12, 0.42]],
+    ] as const) {
+      c.beginPath();
+      c.moveTo(0, -4);
+      lobes(c, 0, leaves * down, lobeRow(P, rand, wide, [leaves * deep[0], leaves * deep[1]]));
+      c.lineTo(P, -4);
+      c.closePath();
       c.fill();
-    });
-  }
-  c.fillRect(0, -2, P, o.leaves * 0.4);
+    }
   // the rise of ground the trees stand on
   c.beginPath();
   c.moveTo(0, GROUND + 4);
@@ -254,19 +272,22 @@ function forest(
   c.fill();
   c.globalCompositeOperation = 'source-in';
   c.fillStyle = linear(c, 0, 0, 0, GROUND, o.stops);
-  c.fillRect(0, -2, P, GROUND + 8);
+  c.fillRect(0, -4, P, GROUND + 8);
   c.globalCompositeOperation = 'source-over';
+  return trunks;
 }
 
+// The farthest trees stand in front of the light on the horizon, and higher up they go off into the dark:
+// leaves on them would be paler than the sky behind, and look like bubbles.
 function drawFarTrees(c: Ctx) {
   forest(c, FOREST_P, 201, {
     trees: 34,
     width: [9, 20],
-    leaves: 96,
     ground: (x) => 392 - 14 * wave(x, FOREST_P, 3, 0.6) - 6 * wave(x, FOREST_P, 8),
     stops: [
-      [0, '#3e3d86'],
-      [0.42, '#6d5aa2'],
+      [0.06, 'rgba(84,76,152,0)'],
+      [0.3, 'rgba(96,84,158,0.75)'],
+      [0.46, '#6d5aa2'],
       [0.72, '#b67fa2'],
       [1, '#eda888'],
     ],
@@ -305,22 +326,23 @@ function drawMidTrees(c: Ctx) {
 }
 
 const nearGround = (x: number) => 426 - 10 * wave(x, NEAR_P, 2, 1) - 4 * wave(x, NEAR_P, 5, 2.4);
-const NEAR_MOSS = 90;
-// Where the near strip's big mushrooms stand, the same every time: after the moss, in the same stream of numbers.
-function nearMushrooms(rand: () => number) {
+// Where the near strip's big mushrooms stand: the strip and the light they give off at the end are drawn
+// apart.
+function nearMushrooms() {
+  const rand = seeded(222);
   return Array.from({ length: 7 }, (_, i) => {
     const x = ((i + 0.2 + rand() * 0.6) / 7) * NEAR_P;
     return { x, y: nearGround(x) + 10, h: 58 + rand() * 62, kind: i + 1 };
-  });
+  }).filter((m) => m.kind !== 6); // that one would stand right in front of Mo, as he looks out of his gate
 }
 function drawNearTrees(c: Ctx) {
-  const ground = nearGround;
-  forest(c, NEAR_P, 221, {
+  const soft = { colors: ['#58a892', '#3c807e', '#2f6370'], edge: null };
+  const trunks = forest(c, NEAR_P, 221, {
     trees: 6,
     width: [34, 58],
     leaves: 52,
     branches: 2,
-    ground,
+    ground: nearGround,
     stops: [
       [0, '#1b2056'],
       [0.6, '#2a3069'],
@@ -328,27 +350,32 @@ function drawNearTrees(c: Ctx) {
       [1, '#2d5a6c'],
     ],
   });
-  const rand = seeded(222);
-  // bark lit along one side, and moss where the trunks meet the ground
-  for (let i = 0; i < NEAR_MOSS; i++) {
-    const x = rand() * NEAR_P,
-      y = ground(x) + 2 + rand() * 10,
-      r = 3 + rand() * 7;
-    repeat(NEAR_P, (dx) => {
-      circle(c, x + dx, y, r);
-      c.fillStyle = i % 3 ? 'rgba(62,140,120,0.55)' : 'rgba(110,200,150,0.5)';
-      c.fill();
-    });
+  // moss all along the rise, and creeping up the trunks that stand on it
+  for (const [i, t] of trunks.entries()) {
+    const w = t.w * 1.1,
+      creeping = { ...soft, up: true, wide: [12, 22] } as const,
+      thick = (u: number) => 46 - 26 * u;
+    repeat(
+      NEAR_P,
+      (dx) =>
+        inside(
+          c,
+          () => trunkPath(c, { ...t, x: t.x + dx }),
+          () => moss(c, MOSS, t.x + dx - w, t.x + dx + w, () => t.foot, thick, 230 + i, creeping),
+        ),
+      t.x,
+      w + 10,
+    );
   }
-  for (const { x, y, h, kind } of nearMushrooms(rand))
+  const rise = (x: number) => nearGround(x) + 1;
+  moss(c, MOSS, 0, NEAR_P, rise, () => 11, 224, { ...soft, wide: [16, 34] });
+  for (const { x, y, h, kind } of nearMushrooms())
     repeat(NEAR_P, (dx) => glowShroom(c, x + dx, y, h, kind, 0.46));
 }
 
 // The near strip's mushrooms alight, to be drawn as light: the wood's reward for cheering Mo up.
 function drawHollowLights(c: Ctx) {
-  const rand = seeded(222);
-  for (let i = 0; i < NEAR_MOSS * 3; i++) rand();
-  for (const { x, y, h, kind } of nearMushrooms(rand))
+  for (const { x, y, h, kind } of nearMushrooms())
     repeat(NEAR_P, (dx) => {
       const color = kind % 2 ? '#fff0a0' : '#8feaff';
       glow(c, x + dx, y - h * 0.7, h * 1.15, color, 0.85, h * 0.85);
@@ -370,44 +397,73 @@ function drawHollowMist(c: Ctx) {
 // A great tree standing behind the fight; its foot at (0, 0), running off the top of the screen.
 function drawTree(c: Ctx, kind: number) {
   const rand = seeded(230 + kind),
-    w = 42 + kind * 8;
-  glow(c, 0, 4, w * 1.8, '#0b0a2a', 0.5, 12);
-  const bark = () => trunk(c, 0, 4, -496, w, (kind - 1) * 16);
-  bark();
-  c.fillStyle = linear(c, -w, 0, w, 0, ['#4b5590', '#343a78', '#20245c']);
+    w = 42 + kind * 8,
+    tree: Trunk = { x: 0, foot: 6, top: -496, w, lean: (kind - 1) * 16 },
+    shape = () => trunkPath(c, tree);
+  shape();
+  c.fillStyle = linear(c, -w * 0.6, 0, w * 0.6, 0, ['#525c99', '#383e80', '#20245c']);
   c.fill();
-  inside(c, bark, () => {
-    for (let i = 0; i < 11; i++) {
-      const x = -w * 0.8 + rand() * w * 1.6;
-      c.beginPath();
-      c.moveTo(x, 0);
-      c.bezierCurveTo(x - 8, -130, x + 8, -300, x + (kind - 1) * 14, -496);
-      line(c, '#141440', 2 + rand() * 2, 0.55);
+  inside(c, shape, () => {
+    // a few long grooves in the bark, each thin at both ends, with the light catching one side of it
+    for (let i = 0; i < 9; i++) {
+      const u = -0.78 + (i % 5) * 0.36 + rand() * 0.14,
+        y0 = -20 - (i % 3) * 150 - rand() * 60,
+        y1 = y0 - 110 - rand() * 130,
+        wide = 3 + rand() * 1.6;
+      for (const [off, color, alpha, k] of [
+        [1.8, '#7d88c4', 0.28, 0.6],
+        [0, '#141440', 0.55, 1],
+      ] as const) {
+        const at = (y: number): Pt => [bark(tree, u, y)[0] + off, y];
+        brush(c, at(y0), at((y0 + y1) / 2), at(y1), swell(wide * k));
+        c.fillStyle = rgba(color, alpha);
+        c.fill();
+      }
     }
-    // the moss creeping up from the foot
-    for (let i = 0; i < 90; i++) {
-      const x = -w * 1.05 + rand() * w * 2.1,
-        y = 4 - rand() * rand() * 84,
-        r = 2 + rand() * 3.2;
-      circle(c, x, y, r);
-      c.fillStyle = i % 3 ? '#2f7a70' : '#46a088';
-      c.fill();
-    }
+    // moss creeping up from the foot, higher on one side
+    const side = kind % 2 ? 1 : -1;
+    moss(
+      c,
+      MOSS,
+      -w * 1.15,
+      w * 1.15,
+      () => 6,
+      (u) => 38 + 34 * side * (u - 0.5),
+      240 + kind,
+      {
+        up: true,
+        wide: [13, 24],
+        colors: ['#4ba58c', '#34807a', '#2a6470'],
+        edge: null,
+      },
+    );
   });
-  // shelf fungi growing out of the bark, in the tree's own dim colours: nothing up here is for standing on
-  for (let i = 0; i < 3; i++) {
-    const y = -96 - i * 86 - rand() * 26,
-      side = i % 2 ? 1 : -1,
-      up = -y / 496, // how far up the trunk: it narrows, and leans
-      x = side * w * (0.5 - up * 0.14) + (kind - 1) * 16 * up,
-      r = 9 + rand() * 4;
-    c.beginPath();
-    c.ellipse(x, y, r, r * 0.42, 0, Math.PI, 0);
-    c.quadraticCurveTo(x, y + r * 0.3, x - r, y);
-    c.closePath();
-    c.fillStyle = linear(c, 0, y - r * 0.4, 0, y + r * 0.3, ['#7f86ba', '#4a4f8c']);
-    c.fill();
+  // shelf fungi growing out of the bark, one over the other, in the tree's own dim colours: nothing up here
+  // is for standing on
+  const side = kind === 1 ? -1 : 1,
+    first = -150 - kind * 34;
+  for (const [i, r] of [21, 17, 12].entries()) {
+    const y = first - i * 24,
+      [x] = bark(tree, side * 0.96, y);
+    behind(c, () => {
+      c.translate(x, y);
+      c.scale(side, 1);
+      // the light along its lip goes on top of it, and so comes first
+      c.beginPath();
+      c.moveTo(r * 0.2, -r * 0.27);
+      c.bezierCurveTo(r * 0.7, -r * 0.34, r * 0.98, -r * 0.16, r, r * 0.08);
+      line(c, '#a9b1e0', 1.5, 0.8);
+      c.beginPath();
+      c.moveTo(-8, -r * 0.3);
+      c.bezierCurveTo(r * 0.5, -r * 0.5, r * 1.1, -r * 0.24, r * 1.1, r * 0.1);
+      c.bezierCurveTo(r * 1.06, r * 0.4, r * 0.5, r * 0.5, -8, r * 0.9);
+      c.closePath();
+      c.fillStyle = linear(c, 0, -r * 0.4, 0, r * 0.7, ['#8089c2', '#6168a8', '#383d7c']);
+      c.fill();
+    });
   }
+  melt(c, [0, 0], [0, 7]);
+  behind(c, () => glow(c, 0, 4, w * 1.8, '#0b0a2a', 0.5, 12));
 }
 
 // ---- strips near the fight ----
@@ -435,15 +491,32 @@ function fern(c: Ctx, x: number, y: number, len: number, lean: number, fill: str
 // The undergrowth behind the ground: ferns and low brush in the wood's dark blue-green.
 function drawBrush(c: Ctx) {
   const rand = seeded(241);
-  for (let x = 0; x < BRUSH_P; x += 10 + rand() * 14) {
-    const r = 16 + rand() * 20,
-      y = GROUND + 4 - r * 0.45,
-      fill = mix('#1d4a58', '#245a60', rand());
-    repeat(BRUSH_P, (dx) => {
-      circle(c, x + dx, y, r);
-      c.fillStyle = fill;
-      c.fill();
-    });
+  // the brush is two rows of billows, each one shape, with the last of the light along the top of it
+  for (const [y, wide, deep, fill, lit] of [
+    [GROUND - 14, [58, 96], [-16, -27], '#24585f', '#37757a'],
+    [GROUND - 4, [40, 74], [-11, -21], '#1b4554', '#2a6068'],
+  ] as const) {
+    const row = lobeRow(BRUSH_P, rand, wide, deep),
+      mass = (x: number, down: number) => {
+        c.beginPath();
+        c.moveTo(x, GROUND + 6);
+        lobes(c, x, y + down, row);
+        c.lineTo(x + BRUSH_P, GROUND + 6);
+        c.closePath();
+      };
+    mass(0, 0);
+    c.fillStyle = lit;
+    c.fill();
+    inside(
+      c,
+      () => mass(0, 0),
+      () =>
+        repeat(BRUSH_P, (dx) => {
+          mass(dx + 1.5, 3);
+          c.fillStyle = fill;
+          c.fill();
+        }),
+    );
   }
   for (let i = 0; i < 44; i++) {
     const x = rand() * BRUSH_P,
@@ -465,66 +538,67 @@ function drawBrush(c: Ctx) {
   }
 }
 
-// The leaves overhead, hanging in from the top of the screen, with vines trailing down.
+// The leaves overhead, hanging in from the top of the screen in soft billows, with vines trailing down.
 function drawCanopy(c: Ctx) {
   const rand = seeded(251);
-  for (let i = 0; i < 16; i++) {
-    const x = rand() * CANOPY_P,
-      len = 34 + rand() * 70,
+  for (let i = 0; i < 14; i++) {
+    const x = ((i + rand() * 0.8) / 14) * CANOPY_P,
+      len = 44 + rand() * 62,
       sway = (rand() - 0.5) * 18;
     repeat(CANOPY_P, (dx) => {
-      c.beginPath();
-      c.moveTo(x + dx, 10);
-      c.quadraticCurveTo(x + dx + sway, len * 0.6, x + dx + sway * 0.4, len);
-      line(c, '#1a2a50', 2.2);
-      for (let y = 22; y < len; y += 14) {
-        leaf(c, x + dx + sway * (y / len), y, 9, 3, 0.9 + (y % 28 ? 0 : 1.3));
+      brush(c, [x + dx, 4], [x + dx + sway, len * 0.6], [x + dx + sway * 0.4, len], taper(2.8, 1));
+      c.fillStyle = '#1a2a50';
+      c.fill();
+      for (let y = 26; y < len; y += 12) {
+        leaf(c, x + dx + sway * (y / len), y, 9.5, 3.2, y % 24 ? 0.7 : Math.PI - 0.7);
         c.fillStyle = '#23405e';
         c.fill();
       }
     });
   }
-  for (const [n, top, r, fill] of [
-    [46, 12, 26, '#141c48'],
-    [40, 6, 20, '#1b2a58'],
-    [30, 0, 14, '#2a4a6e'],
-  ] as const)
-    for (let i = 0; i < n; i++) {
-      const x = rand() * CANOPY_P,
-        y = top + rand() * 22,
-        rr = r * (0.7 + rand() * 0.6);
-      repeat(CANOPY_P, (dx) => {
-        circle(c, x + dx, y, rr);
-        c.fillStyle = fill;
-        c.fill();
-      });
+  for (const [down, wide, deep, fill] of [
+    [14, [84, 150], [24, 48], '#141c48'],
+    [2, [60, 110], [18, 38], '#1b2a58'],
+    [-8, [44, 84], [12, 30], '#27426a'],
+  ] as const) {
+    const row = lobeRow(CANOPY_P, rand, wide, deep);
+    c.beginPath();
+    c.moveTo(0, -4);
+    lobes(c, 0, down, row);
+    c.lineTo(CANOPY_P, -4);
+    c.closePath();
+    c.fillStyle = fill;
+    c.fill();
+    // a few leaves poking out along the edge say what it is made of
+    let x = 0;
+    for (const l of row) {
+      const edge = lobe(l);
+      for (const i of [8, 13, 17, 21, 26]) {
+        const [dx, dy] = edge[i],
+          len = 13 + rand() * 5,
+          turn = Math.PI / 2 + (0.5 - dx / l[0]) * 1.8 + (rand() - 0.5) * 0.4, // fanning out
+          px = x + dx - Math.cos(turn) * 5,
+          py = down + dy - Math.sin(turn) * 5;
+        repeat(CANOPY_P, (shift) => {
+          leaf(c, px + shift, py, len, 4.6, turn, 0.5, 0.9);
+          c.fill();
+        });
+      }
+      x += l[0];
     }
-}
-
-function drawFrontFerns(c: Ctx) {
-  const rand = seeded(261);
-  for (let x = 0; x < TILE; x += 5 + rand() * 7) {
-    const h = 16 + rand() * 22 + Math.max(0, wave(x, TILE, 4)) * 16,
-      w = 8 + rand() * 5,
-      lean = (rand() - 0.5) * 22,
-      fill = [mix('#07121e', '#0d2030', rand()), mix('#123a48', '#1c4f5a', rand())] as const;
-    repeat(TILE, (dx) => {
-      blade(c, x + dx, 4, h, w, lean);
-      c.fillStyle = linear(c, 0, 0, 0, -h, [fill[0], fill[1]]);
-      c.fill();
-    });
   }
 }
 
+const FRONT_FERNS = ['#07121e', '#0d2030', '#123a48', '#1c4f5a'] as const;
+
 // ---- the ground and what stands on it ----
 
-function drawMossGround(c: Ctx) {
-  drawGroundStrip(c, MOSS);
-  // glowing specks in the moss
+// Glowing specks in the moss of the ground strip.
+function drawSpecks(c: Ctx) {
   const rand = seeded(271);
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 46; i++) {
     const x = rand() * TILE,
-      y = GROUND + 1 + rand() * 12,
+      y = GROUND + 1 + rand() * 10,
       col = SHROOM_COLOURS[i % 3][3];
     repeat(TILE, (dx) => {
       glow(c, x + dx, y, 4.5, col, 0.65);
@@ -537,180 +611,299 @@ function drawMossGround(c: Ctx) {
 
 // A trunk too tall to jump, cut off and mossy; (0, 0) is its bottom-left corner, and it is stretched to fit.
 function drawStump(c: Ctx) {
-  const rand = seeded(281),
+  const left = () => {
+      c.moveTo(1, -196);
+      c.bezierCurveTo(2, -140, 5, -84, 4, -42);
+      c.bezierCurveTo(3, -18, -4, -4, -12, 6);
+    },
+    right = () => {
+      c.lineTo(82, 6);
+      c.bezierCurveTo(74, -4, 67, -18, 66, -42);
+      c.bezierCurveTo(65, -84, 68, -140, 69, -196);
+    },
     body = () => {
       c.beginPath();
-      c.moveTo(-3, 4);
-      c.bezierCurveTo(2, -40, 3, -150, 2, -196);
-      c.lineTo(68, -196);
-      c.bezierCurveTo(67, -150, 68, -40, 73, 4);
+      left();
+      right();
       c.closePath();
     };
-  glow(c, 35, 4, 62, '#0b0a2a', 0.5, 7);
   body();
-  c.fillStyle = linear(c, 0, 0, 70, 0, ['#8a6a78', '#5c4262', '#3a2a4c']);
+  c.fillStyle = linear(c, 0, 0, 70, 0, ['#98768a', '#664a6c', '#3a2a4c']);
   c.fill();
   inside(c, body, () => {
-    for (let i = 0; i < 9; i++) {
-      const x = 5 + rand() * 60;
-      c.beginPath();
-      c.moveTo(x, 4);
-      c.bezierCurveTo(x - 4, -60, x + 5, -130, x - 1, -196);
-      line(c, '#241633', 1.6 + rand() * 1.8, 0.65);
+    glow(c, 13, -104, 20, '#ffe2ee', 0.24, 96);
+    // grooves in the bark: [x at the top, its y, x at the bottom, its y, how wide]
+    for (const [xt, yt, xb, yb, wide] of [
+      [13, -172, 14, -70, 3.4],
+      [25, -150, 20, -22, 4],
+      [39, -184, 41, -134, 3],
+      [53, -168, 51, -44, 4.2],
+      [33, -92, 37, -10, 3.4],
+      [61, -120, 60, -58, 2.8],
+      [8, -60, 3, -14, 2.8],
+    ]) {
+      for (const [off, color, alpha, k] of [
+        [2, '#c9a6b6', 0.4, 0.55],
+        [0, '#241633', 0.7, 1],
+      ] as const) {
+        brush(c, [xt + off, yt], [(xt + xb) / 2 + off + 2, (yt + yb) / 2], [xb + off, yb], swell(wide * k));
+        c.fillStyle = rgba(color, alpha);
+        c.fill();
+      }
     }
-    glow(c, 16, -120, 22, '#ffffff', 0.16, 90);
-    for (let i = 0; i < 120; i++) {
-      const x = rand() * 74,
-        y = 4 - rand() * rand() * 62,
-        r = 2 + rand() * 3.2;
-      circle(c, x, y, r);
-      c.fillStyle = i % 3 ? '#2f8f78' : '#58c49a';
-      c.fill();
-    }
+    // a knot, where a branch once was
+    ellipse(c, 43, -108, 8.5, 11, 0.12);
+    c.fillStyle = '#8a6a80';
+    c.fill();
+    ellipse(c, 43.6, -107, 5.4, 7.6, 0.12);
+    c.fillStyle = linear(c, 0, -116, 0, -99, ['#1f1230', '#3d2a4c']);
+    c.fill();
+    // the shade under its top
+    c.fillStyle = linear(c, 0, -196, 0, -150, [rgba('#170d26', 0.5), rgba('#170d26', 0)]);
+    c.fillRect(-4, -196, 78, 46);
   });
-  body();
+  c.beginPath();
+  left();
   line(c, INK, 3);
-  // the cut top, with its rings and a cushion of moss round the edge
+  c.beginPath();
+  right();
+  line(c, INK, 3);
+  // the cut top, with its rings, and the moss that has grown over its edge
   ellipse(c, 35, -196, 34, 8);
-  c.fillStyle = radial(c, 35, -196, 34, ['#e2c9a4', '#b89878', '#8a6a58']);
+  c.fillStyle = radial(c, 35, -196, 34, ['#f0d9b4', '#c9a888', '#96745f'], 28, -198);
   c.fill();
   line(c, INK, 2.6);
-  for (const k of [0.68, 0.38]) {
-    ellipse(c, 35, -196, 34 * k, 8 * k);
-    line(c, '#7a5a48', 1.2, 0.7);
+  for (const k of [0.7, 0.42, 0.16]) {
+    ellipse(c, 34, -196.5, 34 * k, 8 * k);
+    line(c, '#8a6652', 1.3, 0.65);
   }
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * TAU,
-      x = 35 + Math.cos(a) * 33,
-      y = -196 + Math.sin(a) * 7;
-    circle(c, x, y, 3.4 + (i % 3));
-    c.fillStyle = i % 2 ? '#46b08a' : '#7fe0ac';
-    c.fill();
-  }
+  moss(
+    c,
+    MOSS,
+    -2,
+    72,
+    (x) => -196 + 8 * Math.sqrt(Math.max(0, 1 - ((x - 35) / 36) ** 2)),
+    cushion(14),
+    281,
+    {
+      wide: [12, 20],
+    },
+  );
+  // the roots go down into more of it
+  moss(
+    c,
+    MOSS,
+    -13,
+    83,
+    () => 6,
+    (u) => 13 + 9 * Math.abs(u - 0.5),
+    282,
+    { up: true, wide: [13, 22] },
+  );
+  melt(c, [0, 1], [0, 8]);
+  behind(c, () => glow(c, 35, 4, 62, '#0b0a2a', 0.5, 7));
 }
 
-// A wall of brambles rising from the ground, (0, 0) at the middle of its foot: thick stems woven together, in
-// the same dark red and cream thorns as any bramble, so it reads as a thing that won't let Pip by.
+// A wall of brambles rising from the ground, (0, 0) at the middle of its foot: thick stems winding round each
+// other, in the same dark red and cream thorns as any bramble, so it reads as a thing that won't let Pip by.
+const WALL_H = 440;
 function drawBrambleWall(c: Ctx) {
-  const rand = seeded(291);
-  glow(c, 0, 2, 54, '#0b0a2a', 0.55, 10);
-  const strands = [
-    [-20, 0.022, 13],
-    [20, 0.026, 11],
-    [-8, 0.031, 14],
-    [10, 0.019, 12],
-  ] as const;
-  const path = ([x0, k, amp]: (typeof strands)[number]) => {
-    c.beginPath();
-    c.moveTo(x0, 4);
-    for (let y = 0; y >= -440; y -= 10) c.lineTo(x0 * 0.6 + Math.sin(y * k + x0) * amp, y);
-  };
-  for (const s of strands) {
-    path(s);
-    line(c, '#24070f', 15);
-  }
-  for (const s of strands) {
-    path(s);
-    line(c, '#7d2746', 10);
-    path(s);
+  // each stem: the middle of its way up, how far it winds to each side, how many times, where it starts, how
+  // thick; the two at the back are darker
+  for (const [mid, sway, turns, phase, thick, body, lit] of [
+    [-15, 12, 2.2, 0.3, 9, '#5f1c36', '#8f3a54'],
+    [15, 13, 1.8, 2.5, 9, '#5f1c36', '#8f3a54'],
+    [-5, 17, 2.4, 3.7, 11, '#8a2b4c', '#d05f7c'],
+    [7, 16, 1.9, 1, 10.5, '#8a2b4c', '#d05f7c'],
+  ] as const) {
+    const at = (y: number): Pt => [mid + sway * Math.sin((-y / WALL_H) * TAU * turns + phase), y],
+      stem = () => {
+        c.beginPath();
+        for (let y = 8; y >= -WALL_H; y -= 5) c.lineTo(...at(y));
+      };
+    // a thorn every so often, on one side and then the other, pointing out and a little up
+    for (let i = 0; i < 13; i++) {
+      const y = -26 - i * 32 - mid * 0.4,
+        side = i % 2 ? 1 : -1,
+        [x] = at(y),
+        tilt = Math.atan2(at(y - 4)[0] - at(y + 4)[0], 8), // how the stem leans there
+        out = (side > 0 ? 0 : Math.PI) + tilt - side * 0.3,
+        long = thick + 9;
+      brush(
+        c,
+        [x, y],
+        [x + Math.cos(out) * long * 0.6, y + Math.sin(out) * long * 0.6],
+        [x + Math.cos(out - side * 0.2) * long, y + Math.sin(out - side * 0.2) * long],
+        taper(thick * 0.85, 0.5),
+      );
+      c.fillStyle = '#fff1d6';
+      c.fill();
+      line(c, '#24070f', 1.6);
+    }
+    stem();
+    line(c, '#24070f', thick + 4.4);
+    stem();
+    line(c, body, thick);
     c.save();
-    c.translate(-2, 0);
-    line(c, '#c2506c', 2.6, 0.8);
+    c.translate(-thick * 0.24, 0);
+    stem();
+    line(c, lit, thick * 0.24, 0.85);
     c.restore();
+    // a leaf here and there
+    for (let i = 0; i < 4; i++) {
+      const y = -58 - i * 96 - mid * 2,
+        side = i % 2 ? -1 : 1;
+      leaf(c, at(y)[0] + side * 3, y, 15, 5.4, side > 0 ? -0.5 : Math.PI + 0.5);
+      c.fillStyle = i % 2 ? '#3f7a5a' : '#2f6450';
+      c.fill();
+      line(c, '#142e26', 1.6);
+    }
   }
-  for (let i = 0; i < 60; i++) {
-    const s = strands[i % strands.length],
-      y = -8 - rand() * 428,
-      x = s[0] * 0.6 + Math.sin(y * s[1] + s[0]) * s[2],
-      side = rand() < 0.5 ? -1 : 1,
-      a = side > 0 ? -0.5 + rand() : Math.PI + 0.5 - rand();
-    c.beginPath();
-    c.moveTo(x + Math.cos(a + 1.4) * 4, y + Math.sin(a + 1.4) * 4);
-    c.lineTo(x + Math.cos(a) * (13 + rand() * 6), y + Math.sin(a) * (13 + rand() * 6));
-    c.lineTo(x + Math.cos(a - 1.4) * 4, y + Math.sin(a - 1.4) * 4);
-    c.closePath();
-    c.fillStyle = '#fff1d6';
-    c.fill();
-    line(c, '#24070f', 1.4);
-  }
-  for (let i = 0; i < 18; i++) {
-    const y = -20 - rand() * 400,
-      x = (rand() - 0.5) * 34;
-    leaf(c, x, y, 13, 4.5, rand() * TAU);
-    c.fillStyle = i % 2 ? '#3f7a5a' : '#2f6450';
-    c.fill();
-    line(c, '#142e26', 1.4);
-  }
+  moss(c, MOSS, -38, 38, () => 7, cushion(17), 292, { up: true, wide: [13, 20] });
+  melt(c, [0, 2], [0, 8]);
+  behind(c, () => {
+    glow(c, 0, -WALL_H / 2, 40, '#12040c', 0.5, WALL_H * 0.6); // so that it is dark between the stems
+    glow(c, 0, 2, 54, '#0b0a2a', 0.55, 10);
+  });
 }
 
 // A flat-topped mushroom for Pip to stand on, w wide, its top at y = 0 (on its stalk, drawStem).
 function drawShelf(c: Ctx, w: number) {
-  const half = w / 2,
-    body = () => {
+  const tip = w / 2 + 10,
+    cap = () => {
       c.beginPath();
-      c.moveTo(-half - 9, 3);
-      c.quadraticCurveTo(-half - 2, -5, -half * 0.6, -5);
-      c.quadraticCurveTo(0, -8, half * 0.6, -5);
-      c.quadraticCurveTo(half + 2, -5, half + 9, 3);
-      c.quadraticCurveTo(half + 4, 15, half * 0.5, 13);
-      c.quadraticCurveTo(0, 18, -half * 0.5, 13);
-      c.quadraticCurveTo(-half - 4, 15, -half - 9, 3);
+      c.moveTo(-tip, 4);
+      c.bezierCurveTo(-tip, -6, -tip * 0.62, -8, 0, -8);
+      c.bezierCurveTo(tip * 0.62, -8, tip, -6, tip, 4);
+      c.bezierCurveTo(tip, 13, tip * 0.8, 13.5, tip * 0.56, 12);
+      c.bezierCurveTo(tip * 0.3, 10.5, -tip * 0.3, 10.5, -tip * 0.56, 12);
+      c.bezierCurveTo(-tip * 0.8, 13.5, -tip, 13, -tip, 4);
       c.closePath();
-    };
-  body();
-  c.fillStyle = linear(c, 0, -8, 0, 18, ['#a4f2ec', '#4bb8c6', '#2a6c9c']);
-  c.fill();
-  inside(c, body, () => {
-    // gills along the underside
-    for (let x = -half - 6; x < half + 6; x += 7) {
+    },
+    under = () => {
       c.beginPath();
-      c.moveTo(x, 8);
-      c.lineTo(x * 0.92, 18);
-      line(c, '#1a3c70', 1.5, 0.75);
+      c.moveTo(-tip * 0.78, 9);
+      c.bezierCurveTo(-tip * 0.5, 23, tip * 0.5, 23, tip * 0.78, 9);
+    };
+  // the gills underneath, fanning out from the stalk
+  under();
+  c.fillStyle = linear(c, 0, 8, 0, 20, ['#1a3c70', '#2f6da0']);
+  c.fill();
+  inside(c, under, () => {
+    for (let i = -8; i <= 8; i++) {
+      c.beginPath();
+      c.moveTo(i * 2.4, 6);
+      c.quadraticCurveTo((i / 8) * tip * 0.5, 12, (i / 8) * tip * 0.74, 22);
+      line(c, '#7cc6de', 1.2, 0.4);
     }
-    for (let i = 0; i < Math.floor(w / 30); i++) {
-      const x = -half + 16 + i * 30;
-      ellipse(c, x, -1, 5.5, 2.6);
-      c.fillStyle = 'rgba(255,255,255,0.8)';
+  });
+  under();
+  line(c, INK, 2.6);
+  cap();
+  c.fillStyle = linear(c, 0, -8, 0, 13, ['#b9f8f0', '#5ecad4', '#2c7cac']);
+  c.fill();
+  inside(c, cap, () => {
+    // spots of every size, the ones near the ends turning away
+    for (const [u, y, rx, ry] of [
+      [-0.86, 3, 6, 4],
+      [-0.56, -2.6, 10, 3.2],
+      [-0.28, 4.4, 5.5, 2.4],
+      [0.04, -2.2, 12, 3.6],
+      [0.38, 4, 7, 2.8],
+      [0.62, -2.4, 8, 2.8],
+      [0.9, 3.4, 5.5, 4],
+    ] as const) {
+      ellipse(c, u * tip + 0.6, y + 1.2, rx, ry);
+      c.fillStyle = rgba('#1f5f90', 0.35);
+      c.fill();
+      ellipse(c, u * tip, y, rx, ry);
+      c.fillStyle = '#eefffb';
       c.fill();
     }
-    glow(c, -half * 0.4, -5, half * 0.75, '#ffffff', 0.5, 5);
+    glow(c, -tip * 0.4, -6, tip * 0.7, '#ffffff', 0.5, 6);
   });
-  body();
+  cap();
   line(c, INK, 2.8);
 }
 
-// The tall stalk under a shelf: (0, 0) just under its top, `drop` long, with a skirt partway down.
+// The tall stalk under a shelf: (0, 0) just under its top, `drop` long, with a frilly collar partway down and
+// its foot in the moss.
 function drawStem(c: Ctx, drop: number, lean: number) {
-  const body = () => {
+  const knee = drop - 24, // where it starts to spread
+    down = (d: number) => {
+      c.bezierCurveTo(d * 8 + lean * 2, drop * 0.3, d * 6.2, knee - 40, d * 11, knee);
+      c.bezierCurveTo(d * 12.2, knee + 10, d * 15, drop - 4, d * 22, drop + 5);
+    },
+    body = () => {
+      c.beginPath();
+      c.moveTo(-8.5, 0);
+      down(-1);
+      c.lineTo(22, drop + 5);
+      c.bezierCurveTo(15, drop - 4, 12.2, knee + 10, 11, knee);
+      c.bezierCurveTo(6.2, knee - 40, 8 + lean * 2, drop * 0.3, 8.5, 0);
+      c.closePath();
+    };
+  body();
+  c.fillStyle = linear(c, -11, 0, 12, 0, ['#f3eff8', '#cac3dc', '#857ea9']);
+  c.fill();
+  inside(c, body, () => {
+    for (const [x, y0, y1] of [
+      [-2, 0.3, 0.62],
+      [3, 0.5, 0.86],
+      [-5, 0.66, 0.94],
+    ]) {
+      brush(
+        c,
+        [x + lean * 0.7, drop * y0],
+        [x + lean * 0.7, drop * (y0 + y1) * 0.5],
+        [x, drop * y1],
+        swell(2),
+      );
+      c.fillStyle = rgba('#6f6896', 0.4);
+      c.fill();
+    }
+    c.fillStyle = linear(c, 0, 0, 0, 34, [rgba('#2c2558', 0.6), rgba('#2c2558', 0)]);
+    c.fillRect(-28, 0, 56, 34);
+  });
+  for (const d of [-1, 1]) {
     c.beginPath();
-    c.moveTo(-9, 0);
-    c.quadraticCurveTo(-9 + lean * 0.3, drop * 0.5, -15, drop + 2);
-    c.lineTo(15, drop + 2);
-    c.quadraticCurveTo(9 + lean * 0.3, drop * 0.5, 9, 0);
+    c.moveTo(d * 8.5, 0);
+    down(d);
+    line(c, INK, 2.6);
+  }
+  const skirt = () => {
+    c.beginPath();
+    c.moveTo(-9.5, -5);
+    c.quadraticCurveTo(0, -2, 9.5, -5);
+    c.bezierCurveTo(12, 0, 17.5, 3, 16.5, 7);
+    c.bezierCurveTo(13.5, 5.5, 11, 10.5, 7.5, 8.8);
+    c.bezierCurveTo(4.5, 7.4, 3, 12, 0, 10.2);
+    c.bezierCurveTo(-3, 8.6, -4.5, 12.4, -7.5, 9);
+    c.bezierCurveTo(-11, 7, -13.5, 10.5, -16.5, 7);
+    c.bezierCurveTo(-17.5, 3, -12, 0, -9.5, -5);
     c.closePath();
   };
-  body();
-  c.fillStyle = linear(c, -12, 0, 12, 0, ['#e6e2ee', '#b4aecb', '#7f79a4']);
+  c.save();
+  c.translate(lean * 0.5, drop * 0.2);
+  skirt();
+  c.fillStyle = linear(c, -16, 0, 16, 0, ['#fffdff', '#ddd7ea', '#a8a1c8']);
   c.fill();
-  body();
-  line(c, INK, 2.6);
-  ellipse(c, lean * 0.1, drop * 0.2, 13, 4);
-  c.fillStyle = '#d6d0e4';
-  c.fill();
-  line(c, INK, 2);
-  const rand = seeded(drop);
-  for (let i = 0; i < 12; i++) {
-    circle(c, -15 + rand() * 30, drop - rand() * 14, 3 + rand() * 3.5);
-    c.fillStyle = i % 2 ? '#46b08a' : '#7fe0ac';
-    c.fill();
+  for (const x of [-6, 0, 6]) {
+    c.beginPath();
+    c.moveTo(x * 0.8, -2);
+    c.lineTo(x * 1.3, 6.5);
+    line(c, '#8d86b2', 1.2, 0.7);
   }
+  skirt();
+  line(c, INK, 2.3);
+  c.restore();
+  moss(c, MOSS, -26, 26, () => drop + 6, cushion(17), 283, { up: true, wide: [10, 16] });
+  melt(c, [0, drop + 1], [0, drop + 6]);
 }
 
 // The signpost at the start; (0, 0) is the foot of its post.
 function drawWoodSign(c: Ctx) {
-  glow(c, 0, 1, 34, '#0b0a2a', 0.45, 6);
-  roundRect(c, -4, -70, 8, 70, 3);
+  roundRect(c, -4, -70, 8, 76, 3);
   c.fillStyle = linear(c, -4, 0, 4, 0, ['#8a6a78', '#4a3450']);
   c.fill();
   line(c, INK, 2.2);
@@ -734,95 +927,140 @@ function drawWoodSign(c: Ctx) {
       c.lineTo(66, y + 1);
       line(c, '#6a4a50', 1, 0.4);
     }
-    for (let i = 0; i < 10; i++) {
-      circle(c, -60 + i * 13, -86 + (i % 3) * 1.6, 3.2);
-      c.fillStyle = i % 2 ? '#46b08a' : '#7fe0ac';
-      c.fill();
-    }
   });
   board();
   line(c, INK, 2.6);
+  // moss along the top of it, hanging lower at one end
+  moss(
+    c,
+    MOSS,
+    -67,
+    34,
+    () => -87,
+    (u) => cushion(9)(u) * (1 - u * 0.45),
+    302,
+    { wide: [9, 16] },
+  );
   c.font = `700 14px ${FONT}`;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   c.fillStyle = '#3e2238';
   c.fillText(WOOD.sign, -4, -68);
-  // a glowing mushroom at its foot
+  // it stands in the moss, with a glowing mushroom beside it
+  moss(c, MOSS, -13, 15, () => 6, cushion(13), 303, { up: true, wide: [8, 13] });
   c.save();
-  c.translate(-16, 0);
+  c.translate(-19, 2);
   glow(c, 0, -14, 22, SHROOM_COLOURS[0][3], 0.6);
   drawMushroom(c, 20, 20, SHROOM_COLOURS[0], { pen: 1.8, spots: 2 });
   c.restore();
+  melt(c, [0, 1], [0, 6]);
+  behind(c, () => glow(c, 0, 1, 34, '#0b0a2a', 0.45, 6));
 }
 
-// Mo's Hollow: an arch of two great roots meeting overhead, with glowing mushrooms and a sign; (0, 0) is the
-// middle of its foot.
+// Mo's Hollow: an arch of two great roots meeting overhead, with glowing mushrooms, and his sign on top of
+// it, so that nothing hangs in front of whoever is looking out of it; (0, 0) is the middle of its foot.
 function drawWoodGate(c: Ctx) {
-  const half = 62,
-    top = -176;
-  glow(c, 0, 2, half + 30, '#0b0a2a', 0.5, 8);
-  // the dark inside the hollow, with a blue light at the far end
-  glow(c, 0, -70, 70, SHROOM_COLOURS[0][3], 0.35, 90);
-  const arch = () => {
-    c.beginPath();
-    c.moveTo(-half - 4, 4);
-    c.bezierCurveTo(-half + 2, -40, -half - 2, top + 60, -half + 4, top + 44);
-    c.bezierCurveTo(-half + 14, top - 8, half - 14, top - 8, half - 4, top + 44);
-    c.bezierCurveTo(half + 2, top + 60, half - 2, -40, half + 4, 4);
-  };
+  // Where the arch is: u runs along it, from its left foot (-1) over the top (0) to its right foot (1), and t
+  // across it, from its outer edge (0) to its inner one (1). It is half an ellipse on two legs, which spread
+  // into the ground.
+  const TURN = 0.62, // where the legs begin
+    at = (u: number, t: number): Pt => {
+      const side = u < 0 ? -1 : 1,
+        s = Math.abs(u),
+        wide = 76 - 23 * t;
+      if (s < TURN) {
+        const a = ((s / TURN) * Math.PI) / 2;
+        return [side * wide * Math.sin(a), -64 - (124 - 26 * t) * Math.cos(a)];
+      }
+      const v = (s - TURN) / (1 - TURN);
+      return [side * (wide + (26 - 36 * t) * v ** 3), -64 + 72 * v];
+    },
+    rim = (x: number) => -64 - 124 * Math.sqrt(Math.max(0, 1 - (x / 76) ** 2)); // its outer edge, over x
+  const edge = (t: number) => {
+      c.beginPath();
+      for (let i = -50; i <= 50; i++) c.lineTo(...at(i / 50, t));
+    },
+    arch = () => {
+      edge(0);
+      for (let i = 50; i >= -50; i--) c.lineTo(...at(i / 50, 1));
+      c.closePath();
+    };
   arch();
-  line(c, INK, 21);
-  arch();
-  line(c, '#5c4262', 16);
-  c.save();
-  c.translate(-3, -1);
-  arch();
-  line(c, '#8a6a78', 5, 0.9);
-  c.restore();
-  // moss over the top and down the sides
-  const rand = seeded(301);
-  for (let i = 0; i < 60; i++) {
-    const u = rand(),
-      a = Math.PI * (1 + u),
-      x = Math.cos(a) * (half - 2) + (rand() - 0.5) * 8,
-      y = top + 46 + Math.sin(a) * 42 + (rand() - 0.5) * 8;
-    circle(c, x, y, 3 + rand() * 3.5);
-    c.fillStyle = i % 2 ? '#46b08a' : '#7fe0ac';
+  c.fillStyle = linear(c, -90, -120, 90, -40, ['#93718a', '#694c70', '#41304e']);
+  c.fill();
+  inside(c, arch, () => {
+    // it turns away from the light along its inside and down its right leg
+    edge(1);
+    line(c, '#22122f', 12, 0.4);
+    edge(0);
+    line(c, linear(c, 20, 0, 90, 0, [rgba('#22122f', 0), '#22122f']), 14, 0.5);
+    sweep(c, (v) => at(-0.94 + v * 1.1, 0.17), swell(5));
+    c.fillStyle = rgba('#d3aebc', 0.6);
     c.fill();
+    // the grain, twisting round it
+    for (const [u0, u1, t] of [
+      [-0.97, -0.64, 0.42],
+      [-0.88, -0.7, 0.74],
+      [-0.7, -0.38, 0.58],
+      [-0.5, -0.14, 0.36],
+      [-0.3, 0.06, 0.66],
+      [0.02, 0.34, 0.4],
+      [0.26, 0.58, 0.68],
+      [0.44, 0.78, 0.34],
+      [0.66, 0.96, 0.6],
+      [0.84, 0.98, 0.28],
+    ]) {
+      sweep(c, (v) => at(u0 + (u1 - u0) * v, t), swell(3.2));
+      c.fillStyle = rgba('#241434', 0.62);
+      c.fill();
+    }
+  });
+  for (const t of [0, 1]) {
+    edge(t);
+    line(c, INK, 3);
   }
-  // mushrooms growing on it, glowing
-  for (const [x, y, s, kind] of [
-    [-60, top + 42, 25, 0],
-    [-30, top + 10, 32, 1],
-    [18, top + 3, 38, 0],
-    [52, top + 30, 26, 2],
-    [-74, -22, 22, 2],
-    [76, -14, 26, 0],
-  ] as const) {
+  const shroom = (x: number, y: number, s: number, kind: number, lean = 0) => {
     glow(c, x, y - s * 0.7, s * 1.2, SHROOM_COLOURS[kind][3], 0.55);
     c.save();
     c.translate(x, y);
+    c.rotate(lean);
     drawMushroom(c, s, s, SHROOM_COLOURS[kind], { pen: 2, spots: 3 });
     c.restore();
-  }
-  // the hanging sign
-  for (const x of [-34, 34]) {
-    c.beginPath();
-    c.moveTo(x * 0.8, top + 24);
-    c.lineTo(x, top + 46);
-    line(c, '#2a1a3a', 1.8);
-  }
-  const board = () => roundRect(c, -52, top + 44, 104, 26, 7);
+  };
+  // moss over the top of it, and round its feet
+  moss(c, MOSS, -66, 66, rim, cushion(18), 301, { wide: [13, 22] });
+  for (const side of [-1, 1])
+    moss(c, MOSS, side * 74 - 34, side * 74 + 34, () => 8, cushion(20), 304 + side, {
+      up: true,
+      wide: [14, 22],
+    });
+  // glowing mushrooms growing on it, two of them peeping over the sign
+  shroom(-25, -176, 42, 1);
+  shroom(22, -178, 46, 0);
+  shroom(-61, rim(-61) + 7, 27, 0, -0.4);
+  shroom(60, rim(60) + 7, 29, 2, 0.4);
+  shroom(-108, 3, 22, 2);
+  shroom(105, 3, 26, 0);
+  // the sign
+  const top = -203,
+    board = () => roundRect(c, -51, top, 102, 27, 7);
+  c.save();
+  c.translate(1.5, 4);
   board();
-  c.fillStyle = linear(c, 0, top + 44, 0, top + 70, ['#fff3c4', '#e8c98a']);
+  c.fillStyle = rgba(MOSS.shade, 0.4);
   c.fill();
+  c.restore();
   board();
-  line(c, INK, 2.4);
-  c.font = `700 12px ${FONT}`;
+  c.fillStyle = linear(c, 0, top, 0, top + 27, ['#fff3c4', '#e8c98a']);
+  c.fill();
+  line(c, INK, 2.6);
+  c.font = `700 13px ${FONT}`;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   c.fillStyle = '#4a2a50';
-  c.fillText(WOOD.gate, 0, top + 57.5);
+  c.fillText(WOOD.gate, 0, top + 14);
+  melt(c, [0, 2], [0, 8]);
+  behind(c, () => glow(c, 0, 2, 104, '#0b0a2a', 0.5, 9));
 }
 
 // Mo far away over the trees, still sulking: the same mushroom you will meet, hazy like everything that far, but his
@@ -878,15 +1116,16 @@ function drawDressing(c: Ctx, kind: number) {
     drawMushroom(c, 15, 18, col, { pen: 1.5, spots: 2 });
     c.restore();
   } else if (kind === 4) {
-    ellipse(c, 0, -5, 11, 7);
-    c.fillStyle = radial(c, 0, -5, 12, ['#b2b1cf', '#73729c', '#4c4c74'], -4, -8);
+    // a stone with a cap of moss, sunk in the ground
+    const top = (x: number) => -5 - 8 * Math.sqrt(Math.max(0, 1 - (x / 12.5) ** 2));
+    ellipse(c, 0, -5, 12, 8);
+    c.fillStyle = radial(c, 0, -5, 13, [...MOSS.stone], -4, -9);
     c.fill();
-    line(c, INK, 1.6);
-    for (let i = 0; i < 6; i++) {
-      circle(c, -8 + i * 3.2, -10 + (i % 2) * 1.5, 2.6);
-      c.fillStyle = i % 2 ? '#46b08a' : '#7fe0ac';
-      c.fill();
-    }
+    c.beginPath();
+    c.ellipse(0, -5, 12, 8, 0, Math.PI * 0.82, Math.PI * 2.18);
+    line(c, INK, 1.8);
+    moss(c, MOSS, -11, 10, top, cushion(6.5), 314, { wide: [6, 9] });
+    melt(c, [0, 0], [0, 3]);
   } else {
     for (let i = 0; i < 7; i++) {
       blade(c, (i - 3) * 3, 2, 9 + rand() * 9, 3.6, (i - 3) * 1.2);
@@ -914,28 +1153,24 @@ export function bakeWood(scene: Scene) {
         [1, 'rgba(160,180,255,0)'],
       ]);
       c.fillRect(-150, -150, 300, 300);
+      // a soft round light with the faintest of shadows on it, mostly seen in pieces between the trunks
       const disc = () => circle(c, 0, 0, 40);
       disc();
-      c.fillStyle = radial(c, 0, 0, 44, ['#ffffff', '#eef0ff', '#b9c2ea'], -13, -15);
+      c.fillStyle = radial(c, 0, 0, 40, [
+        [0, '#ffffff'],
+        [0.72, '#eef0ff'],
+        [0.92, 'rgba(206,216,250,0.94)'],
+        [1, 'rgba(190,204,248,0.3)'],
+      ]);
       c.fill();
       inside(c, disc, () => {
         for (const [x, y, r] of [
-          [-12, -8, 8],
-          [14, 10, 10],
-          [-4, 20, 5.5],
-          [20, -16, 6],
-          [-24, 12, 5],
-        ] as const) {
-          circle(c, x, y, r);
-          c.fillStyle = 'rgba(150,160,210,0.4)';
-          c.fill();
-          c.beginPath();
-          c.arc(x, y, r, 0.2, 2.2);
-          line(c, 'rgba(255,255,255,0.65)', 1.2);
-        }
+          [-12, -9, 15],
+          [13, 9, 18],
+          [-8, 20, 12],
+        ])
+          glow(c, x, y, r, '#a6b2e0', 0.5);
       });
-      disc();
-      line(c, 'rgba(255,255,255,0.8)', 2);
     },
     1.6,
   );
@@ -964,37 +1199,50 @@ export function bakeWood(scene: Scene) {
   }
   bake(scene, 'wood-brush', BRUSH_P, GROUND + 6 - 390, 0, -390, drawBrush);
   bake(scene, 'wood-canopy', CANOPY_P, 130, 0, 0, drawCanopy, SOFT);
-  bake(scene, 'wood-front', TILE, 70, 0, 70, drawFrontFerns, SOFT);
-
-  // the ground
-  bake(scene, 'wood-ground', TILE, GROUND_BOTTOM - GROUND_TOP, 0, -GROUND_TOP, (c) => {
-    drawMossGround(c);
-    c.clearRect(0, GROUND_BOTTOM - 2, TILE, 2); // see bakeStage: the bottom rows of a tiling strip stay empty
-  });
-  bake(scene, 'wood-ground-end', 40, GROUND_BOTTOM - GROUND_TOP, 22, -GROUND_TOP, (c) =>
-    drawGroundEnd(c, MOSS),
+  bake(
+    scene,
+    'wood-front',
+    TILE,
+    70,
+    0,
+    70,
+    (c) =>
+      drawFrontGrass(
+        c,
+        { x0: 0, x1: TILE, loops: true },
+        seeded(261),
+        FRONT_FERNS,
+        (x) => Math.max(0, wave(x, TILE, 4)) * 16,
+      ),
+    SOFT,
   );
-  bake(scene, 'wood-pit', 100, GROUND_BOTTOM - GROUND + 2, 0, -(GROUND - 2), (c) => drawPit(c, 100, MOSS));
+
+  // the ground; the pads, stalks and pits come in every size the stage and Mo's fight use
+  const { platforms, ground } = STAGES[WOOD.stage],
+    sizes = layoutSizes({ platforms: [...platforms, ...MO_PLATFORMS], ground });
+  bakeStageGround(scene, 'wood', sizes.pits, MOSS, drawSpecks);
+  bakeSoil(scene, 'wood', {
+    fill: ['#8a6fa6', '#4f3a68'],
+    specks: ['rgba(190,168,220,0.5)', 'rgba(26,14,44,0.45)'],
+    pen: INK,
+  });
   for (let i = 0; i < WOOD_DRESS; i++)
     bake(scene, `wood-dress-${i}`, 46, 46, 23, 40, (c) => drawDressing(c, i));
 
   // what stands on it
-  bake(scene, 'wood-log', 80, 50, 4, 44, (c) => drawLog(c, 70, 30));
-  bake(scene, 'wood-thorns', 84, 40, 6, 36, (c) => drawThorns(c, 72));
+  bake(scene, 'wood-log', 80, 50, 4, 44, (c) => drawLog(c, 70, 30, DUSK_LOG, MOSS));
+  bake(scene, 'wood-thorns', 92, 46, 10, 38, (c) => drawThorns(c, 72, MOSS.blades));
   bake(scene, 'wood-trunk', 96, 226, 13, 216, drawStump);
-  bake(scene, 'wood-bramble', 110, 460, 55, 452, drawBrambleWall, SOFT);
+  // the bramble wall in two pieces, so that each is small enough to be as sharp as the rest of the fight
+  bake(scene, 'wood-bramble-low', 112, 230, 56, 222, drawBrambleWall);
+  bake(scene, 'wood-bramble-high', 112, 220, 56, 440, drawBrambleWall);
   bake(scene, 'wood-sign', 140, 104, 68, 98, drawWoodSign);
   bake(scene, 'wood-gate', 270, 280, 135, 272, drawWoodGate);
   for (let i = 0; i < WOOD_BLOOMS; i++)
     bake(scene, `wood-bloom-${i}`, 84, 84, 42, 78, (c) => drawGlowBloom(c, i));
-  const widths = new Set<number>(),
-    drops = new Set<number>();
-  for (const p of [...STAGES[WOOD.stage].platforms, ...MO_PLATFORMS]) {
-    widths.add(p.w);
-    drops.add(GROUND - p.y - 8);
-  }
-  for (const w of widths) bake(scene, `wood-pad-${w}`, w + 44, 48, w / 2 + 20, 15, (c) => drawShelf(c, w));
-  for (const drop of drops)
+  for (const w of sizes.pads)
+    bake(scene, `wood-pad-${w}`, w + 44, 48, w / 2 + 20, 15, (c) => drawShelf(c, w));
+  for (const drop of sizes.stalks)
     bake(scene, `wood-stalk-${drop}`, 56, drop + 8, 28, 2, (c) => drawStem(c, drop, drop % 2 ? 6 : -5));
   bake(scene, 'wood-pad-shadow', 180, 20, 90, 10, (c) => glow(c, 0, 0, 86, '#0b0a2a', 0.42, 8), SOFT);
 }

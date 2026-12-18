@@ -1,18 +1,22 @@
-// A stage's own parts, drawn in code like everything else (see README "How it looks"): the garden path's
-// ground as a strip that repeats, the edges of a pit and the pit itself, logs, bramble patches, the stalks
-// under the leaf pads, the sign at the start, Sunny's gate at the end, the flowers that grow where a grumpy
-// plant was cheered up, and behind it all the landscape in strips that repeat (mountains, far hills with
-// cottages, the meadow, the fence), a cottage, hedges, and Sunny himself, small on the horizon.
+// A stage's own parts, drawn in code like everything else (see README "How it looks"): logs, bramble patches,
+// the stalks under the leaf pads, the sign at the start, Sunny's gate at the end, the flowers that grow where
+// a grumpy plant was cheered up, and behind it all the landscape in strips that repeat (mountains, far hills
+// with cottages, the meadow, the fence), a cottage, hedges, sunflowers, and Sunny himself, small on the
+// horizon. The ground itself is ../world/turf.ts, and the mountains, hills and trees are the arena's,
+// ../world/land.ts.
 // Strips that repeat are drawn so their two ends meet: shapes are periodic over the strip, and anything near
 // one end is drawn again a strip away.
 import type { Scene } from 'phaser';
 import { SUNFLOWER } from '../../../chapters';
-import { GROUND, H, TAU } from '../../../config';
+import { GROUND, TAU } from '../../../config';
+import type { Rect } from '../../../sim/math';
+import type { StageData } from '../../../sim/stage/stage';
 import { STAGES } from '../../../sim/stage/stages';
-import { bake, SOFT } from '../../art/bake';
+import { bake, sharpest, SOFT } from '../../art/bake';
 import { EARTH_LINE, LEAF_LINE, mix, rgba } from '../../art/color';
 import {
-  blade,
+  behind,
+  brush,
   circle,
   ellipse,
   FONT,
@@ -21,420 +25,214 @@ import {
   leaf,
   line,
   linear,
+  melt,
   radial,
   roundRect,
   seeded,
+  swell,
+  taper,
+  wave,
   type Ctx,
+  type Pt,
+  type Span,
 } from '../../art/draw';
 import { drawFace } from '../../art/face';
-import { drawLeafPlatform, drawStalk } from '../world/ground';
-import { drawHedge } from '../world/land';
+import { drawFlower, drawLeafPlatform, drawStalk, FRONT_GRASS } from '../world/ground';
+import {
+  drawFarHills,
+  drawHedge,
+  drawHillside,
+  drawMountains,
+  FAR_P,
+  LAND_TOP,
+  type Patch,
+} from '../world/land';
+import {
+  cushion,
+  drawFoot,
+  drawFrontGrass,
+  drawGround,
+  drawGroundEnd,
+  drawPit,
+  GARDEN_GROUND,
+  GROUND_BOTTOM,
+  GROUND_TOP,
+  moss,
+  TILE,
+  type GroundLook,
+} from '../world/turf';
 
-export const TILE = 960; // the ground strip repeats every TILE pixels
-export const FAR_P = 1920; // ...the mountains and far hills every FAR_P (baked soft: they are hazy anyway)
-export const MEADOW_P = 1024; // ...the meadow every MEADOW_P
-export const FENCE_P = 480; // ...the fence every FENCE_P
-export const GROUND_TOP = GROUND - 30; // the ground strip's top: the tallest blade stays below it
-export const GROUND_BOTTOM = H + 24; // ...and its bottom, below the screen so a shake never shows its edge
-export const LAND_TOP = 236; // nothing in the landscape strips reaches higher than this
+export const MEADOW_P = 1024; // the meadow repeats every MEADOW_P pixels
+export const FENCE_P = 480; // ...and the fence every FENCE_P
 export const BLOOMS = 3; // kinds of flower a cheered-up plant leaves behind
 export const HEDGES = 2;
 
-export const wave = (x: number, p: number, k: number, phase = 0) => Math.sin((x / p) * TAU * k + phase);
-// Draw something again a strip to either side, so a feature near one end carries on across the seam.
-export const repeat = (p: number, draw: (dx: number) => void) => {
-  for (const dx of [-p, 0, p]) draw(dx);
-};
+// ---- what a stage's layout needs ----
 
-// ---- the ground ----
-
-// The colours of a stage's ground, so that any stage can have this ground in its own light.
-export interface GroundLook {
-  soil: readonly [string, string, string];
-  seam: string; // the layers in the earth
-  specks: readonly [string, string];
-  stone: readonly [string, string, string];
-  stoneShade: string;
-  root: string;
-  turfShade: string; // the turf's shadow on the soil, at its darkest
-  turfShadeOff: string; // ...and fading to nothing
-  bottomOff: string; // the bottom of the screen, clear...
-  bottom: string; // ...and in shade
-  blades: readonly [string, string, string, string];
-  turf: readonly [string, string, string];
-  turfLit: string;
-  turfDark: string;
-  turfEdge: string;
-  turfTop: string;
-  face: readonly [string, string, string]; // the cut face of the soil at a pit
-  faceShadeOff: string;
-  faceShade: string;
-  faceLine: string;
-  faceRoot: string;
-  lipBlades: readonly [string, string];
-  pit: readonly [string, string, string];
-  pitSpeck: string;
-  pitLip: string;
-  pitLipOff: string;
-}
-const GARDEN_GROUND: GroundLook = {
-  soil: ['#b5733f', '#8f5632', '#663b23'],
-  seam: '#472814',
-  specks: ['rgba(222,165,108,0.45)', 'rgba(72,40,20,0.4)'],
-  stone: ['#e6d8c4', '#a8937d', '#7d6855'],
-  stoneShade: '#2b1608',
-  root: '#ecd3a6',
-  turfShade: 'rgba(52,26,10,0.55)',
-  turfShadeOff: 'rgba(52,26,10,0)',
-  bottomOff: 'rgba(40,20,10,0)',
-  bottom: 'rgba(40,20,10,0.35)',
-  blades: ['#58b947', '#6fcd4c', '#48a640', '#8ade5c'],
-  turf: ['#a6ec6c', '#74d04e', '#4dae3d'],
-  turfLit: 'rgba(200,246,142,0.7)',
-  turfDark: 'rgba(52,140,54,0.55)',
-  turfEdge: '#2a8038',
-  turfTop: '#e0fba2',
-  face: ['#9a6036', '#77472a', '#55321c'],
-  faceShadeOff: 'rgba(40,20,8,0)',
-  faceShade: 'rgba(40,20,8,0.5)',
-  faceLine: EARTH_LINE,
-  faceRoot: '#d9b98a',
-  lipBlades: ['#6fcd4c', '#58b947'],
-  pit: ['#5a3420', '#3a2014', '#1d1009'],
-  pitSpeck: 'rgba(140,90,55,0.35)',
-  pitLip: 'rgba(20,10,4,0.6)',
-  pitLipOff: 'rgba(20,10,4,0)',
-};
-
-const capTop = (x: number) => GROUND - 5 + wave(x, TILE, 7) * 1.6 + wave(x, TILE, 20, 1) * 1.1;
-
-function drawSoil(c: Ctx, x0: number, x1: number, rand: () => number, specks: number, look: GroundLook) {
-  c.fillStyle = linear(c, 0, GROUND, 0, H, look.soil);
-  c.fillRect(x0, GROUND + 2, x1 - x0, GROUND_BOTTOM - GROUND);
-  // layers in the earth
-  for (let i = 0; i < 4; i++) {
-    c.beginPath();
-    for (let x = x0; x <= x1; x += 12) c.lineTo(x, GROUND + 30 + i * 11 + wave(x, TILE, 8, i * 1.7) * 4);
-    line(c, look.seam, 2 + (i % 2), 0.2);
-  }
-  for (let i = 0; i < specks; i++) {
-    const x = x0 + rand() * (x1 - x0),
-      y = GROUND + 14 + rand() * 58,
-      rx = 1 + rand() * 2.4,
-      ry = 0.7 + rand() * 1.1,
-      rot = rand() * 3,
-      fill = look.specks[i % 2 ? 0 : 1];
-    repeat(TILE, (dx) => {
-      ellipse(c, x + dx, y, rx, ry, rot);
-      c.fillStyle = fill;
-      c.fill();
-    });
-  }
-}
-
-function pebble(c: Ctx, x: number, y: number, rx: number, ry: number, rot: number, look: GroundLook) {
-  glow(c, x + 1, y + ry * 0.9, rx * 1.3, look.stoneShade, 0.4, ry * 0.7);
-  ellipse(c, x, y, rx, ry, rot);
-  c.fillStyle = radial(c, x, y, rx * 1.3, look.stone, x - rx * 0.4, y - ry * 0.5);
-  c.fill();
-}
-
-function root(c: Ctx, x: number, top: number, len: number, sway: number, look: GroundLook) {
-  c.beginPath();
-  c.moveTo(x, top);
-  c.quadraticCurveTo(x + sway, top + len * 0.6, x + sway * 0.4, top + len);
-  c.moveTo(x + sway * 0.5, top + len * 0.5);
-  c.lineTo(x + sway * 0.5 + 5, top + len * 0.8);
-  line(c, look.root, 1.5, 0.55);
-}
-
-// The grass on top of the ground, hanging over the soil in scallops. `edge` is the list of scallops, right
-// to left; each is [width, y at its end, how deep it hangs].
-function drawTurf(
-  c: Ctx,
-  edge: readonly (readonly [number, number, number])[],
-  rand: () => number,
-  look: GroundLook,
-) {
-  const greens = look.blades;
-  // blades standing behind the edge of the turf
-  for (let x = 0; x < TILE; x += 3 + rand() * 3) {
-    const h = 5 + rand() * 12,
-      lean = (rand() - 0.5) * 7,
-      fill = greens[Math.floor(rand() * greens.length)];
-    repeat(TILE, (dx) => {
-      blade(c, x + dx, capTop(x) + 4, h, 3.4, lean);
-      c.fillStyle = fill;
-      c.fill();
-    });
-  }
-  // the scallops, from a strip to the right of this one to a strip to the left, so both seams line up
-  const scallops = () => {
-    let from = 2 * TILE;
-    for (let round = 0; round < 3; round++)
-      for (const [w, y, d] of edge) {
-        const x = from - w;
-        c.quadraticCurveTo((from + x) / 2, y + d * 2, x, y);
-        from = x;
-      }
+// How long the stalk under a pad is: down to the ground, or over a pit, on down out of sight.
+export const stalkDrop = (p: Rect, overPit: boolean) => (overPit ? GROUND_BOTTOM : GROUND) - p.y - 8;
+// The widths and lengths a stage's pads, stalks and pits come in, so each is baked once at its own size.
+export function layoutSizes({ platforms, ground }: Pick<StageData, 'platforms' | 'ground'>) {
+  const pits = ground.slice(1).map(([x0], i) => x0 - ground[i][1]),
+    grounded = (x: number) => ground.some(([x0, x1]) => x > x0 && x < x1);
+  return {
+    pads: new Set(platforms.map((p) => p.w)),
+    stalks: new Set(platforms.map((p) => stalkDrop(p, !grounded(p.x + p.w / 2)))),
+    pits: new Set(pits),
   };
-  const turf = () => {
-    c.beginPath();
-    c.moveTo(-TILE, capTop(-TILE));
-    for (let x = -TILE; x <= 2 * TILE; x += 6) c.lineTo(x, capTop(x));
-    c.lineTo(2 * TILE, edge[edge.length - 1][1]);
-    scallops();
-    c.closePath();
-  };
-  turf();
-  c.fillStyle = linear(c, 0, GROUND - 6, 0, GROUND + 22, look.turf);
-  c.fill();
-  inside(c, turf, () => {
-    c.lineWidth = 1.3;
-    for (let i = 0; i < 540; i++) {
-      const x = rand() * TILE,
-        y = capTop(x) + 3 + rand() * 16,
-        h = 2.5 + rand() * 4,
-        tip = (rand() - 0.5) * 3;
-      c.strokeStyle = i % 3 ? look.turfLit : look.turfDark;
-      repeat(TILE, (dx) => {
-        c.beginPath();
-        c.moveTo(x + dx, y);
-        c.lineTo(x + dx + tip, y - h);
-        c.stroke();
-      });
-    }
-  });
-  c.beginPath();
-  c.moveTo(2 * TILE, edge[edge.length - 1][1]);
-  scallops();
-  line(c, look.turfEdge, 2.6);
-  c.beginPath();
-  for (let x = -TILE; x <= 2 * TILE; x += 6) c.lineTo(x, capTop(x) + 1);
-  line(c, look.turfTop, 2, 0.9);
-}
-
-export function drawGroundStrip(c: Ctx, look: GroundLook = GARDEN_GROUND) {
-  const rand = seeded(3);
-  drawSoil(c, 0, TILE, rand, 280, look);
-  for (let i = 0; i < 18; i++) {
-    const x = 10 + i * 53 + rand() * 30,
-      y = GROUND + 28 + rand() * 36,
-      rx = 5 + rand() * 7,
-      ry = rx * (0.55 + rand() * 0.2),
-      rot = (rand() - 0.5) * 0.5;
-    repeat(TILE, (dx) => pebble(c, x + dx, y, rx, ry, rot, look));
-  }
-  for (let i = 0; i < 14; i++) {
-    const x = 20 + i * 68 + rand() * 40,
-      len = 12 + rand() * 20,
-      sway = (rand() - 0.5) * 12;
-    repeat(TILE, (dx) => root(c, x + dx, GROUND + 12, len, sway, look));
-  }
-  // the turf's shadow on the soil, and the screen's bottom edge falling into shade
-  c.fillStyle = linear(c, 0, GROUND + 8, 0, GROUND + 36, [look.turfShade, look.turfShadeOff]);
-  c.fillRect(0, GROUND + 8, TILE, 28);
-  c.fillStyle = linear(c, 0, H - 26, 0, H, [look.bottomOff, look.bottom]);
-  c.fillRect(0, H - 26, TILE, GROUND_BOTTOM - H + 26);
-  // scallops whose widths add up to exactly one strip, so the strip meets itself at both ends
-  const widths: number[] = [];
-  for (let sum = 0; sum < TILE;) {
-    const w = 16 + rand() * 20;
-    widths.push(w);
-    sum += w;
-  }
-  const stretch = TILE / widths.reduce((a, b) => a + b, 0);
-  const edge = widths.map((w) => [w * stretch, GROUND + 9 + rand() * 2, 5 + rand() * 7] as const);
-  drawTurf(c, edge, rand, look);
-}
-
-// The right-hand end of a stretch of ground, where a pit begins; (0, 0) is the corner of the ground there.
-// The left-hand end is the same part, flipped. It draws only the edge: the turf rounding the corner and the
-// cut face of the soil beside it, falling into shade, so the strip's own turf and soil run right up to it.
-const edgeX = (y: number) =>
-  3.5 + 2.5 * Math.sin((y - GROUND) * 0.11) + 1.2 * Math.sin((y - GROUND) * 0.29 + 1);
-
-export function drawGroundEnd(c: Ctx, look: GroundLook = GARDEN_GROUND) {
-  const face = () => {
-    c.beginPath();
-    c.moveTo(-1, GROUND + 4);
-    c.lineTo(-1, GROUND_BOTTOM);
-    for (let y = GROUND_BOTTOM; y >= GROUND + 4; y -= 4) c.lineTo(edgeX(y), y);
-    c.closePath();
-  };
-  face();
-  c.fillStyle = linear(c, 0, GROUND, 0, H, look.face);
-  c.fill();
-  // the soil near the edge falls into shade
-  c.fillStyle = linear(c, -16, 0, 7, 0, [look.faceShadeOff, look.faceShade]);
-  c.fillRect(-16, GROUND + 4, 24, GROUND_BOTTOM - GROUND - 4);
-  c.beginPath();
-  for (let y = GROUND + 6; y <= GROUND_BOTTOM; y += 4) c.lineTo(edgeX(y), y);
-  line(c, look.faceLine, 2.4);
-  pebble(c, 3, GROUND + 44, 4.5, 3, 0.3, look);
-  // roots poking out of the cut and hanging down into the pit
-  for (const [y, len, sway] of [
-    [GROUND + 18, 26, 6],
-    [GROUND + 50, 18, -3],
-    [GROUND + 74, 22, 5],
-  ] as const) {
-    c.beginPath();
-    c.moveTo(edgeX(y), y);
-    c.quadraticCurveTo(edgeX(y) + 8 + sway, y + len * 0.5, edgeX(y) + 4 + sway * 0.5, y + len);
-    line(c, look.faceRoot, 2, 0.8);
-  }
-  // the turf rounds the corner
-  const top = capTop(0);
-  const lip = () => {
-    c.beginPath();
-    c.moveTo(-16, top);
-    c.lineTo(-6, top);
-    c.quadraticCurveTo(5, top + 1, 7, GROUND + 3);
-    c.quadraticCurveTo(8, GROUND + 12, 1, GROUND + 15);
-    c.quadraticCurveTo(-6, GROUND + 17, -11, GROUND + 12);
-    c.lineTo(-16, GROUND + 11);
-    c.closePath();
-  };
-  lip();
-  c.fillStyle = linear(c, 0, GROUND - 6, 0, GROUND + 22, look.turf);
-  c.fill();
-  c.beginPath();
-  c.moveTo(-6, top);
-  c.quadraticCurveTo(5, top + 1, 7, GROUND + 3);
-  c.quadraticCurveTo(8, GROUND + 12, 1, GROUND + 15);
-  c.quadraticCurveTo(-6, GROUND + 17, -11, GROUND + 12);
-  line(c, look.turfEdge, 2.6);
-  c.beginPath();
-  c.moveTo(-16, top + 1);
-  c.lineTo(-6, top + 1);
-  c.quadraticCurveTo(4, top + 2, 5, GROUND + 2);
-  line(c, look.turfTop, 2, 0.9);
-  const rand = seeded(31);
-  for (let i = 0; i < 4; i++) {
-    blade(c, -3 + i * 2.4, top + 3, 6 + rand() * 6, 3, 3 + i * 2);
-    c.fillStyle = look.lipBlades[i % 2 ? 0 : 1];
-    c.fill();
-  }
-}
-
-// Looking down into a pit: the far wall in shade, darkening to nothing. It is stretched across the gap.
-export function drawPit(c: Ctx, w: number, look: GroundLook = GARDEN_GROUND) {
-  c.fillStyle = linear(c, 0, GROUND, 0, GROUND_BOTTOM, look.pit);
-  c.fillRect(0, GROUND - 2, w, GROUND_BOTTOM - GROUND + 2);
-  const rand = seeded(33);
-  for (let i = 0; i < 26; i++) {
-    ellipse(c, rand() * w, GROUND + 8 + rand() * 50, 1 + rand() * 2, 0.7 + rand(), rand() * 3);
-    c.fillStyle = look.pitSpeck;
-    c.fill();
-  }
-  // the lips of the pit cast shade into it
-  c.fillStyle = linear(c, 0, GROUND, 0, GROUND + 30, [look.pitLip, look.pitLipOff]);
-  c.fillRect(0, GROUND - 2, w, 32);
 }
 
 // ---- things on the ground ----
 
-// A log lying on the ground, the cut end toward the viewer's right; (0, 0) is its bottom-left corner.
-export function drawLog(c: Ctx, w: number, h: number) {
+// What a log is made of.
+export interface LogLook {
+  readonly bark: readonly [string, string, string];
+  readonly groove: string;
+  readonly cut: readonly [string, string, string]; // its sawn end
+  readonly ring: string;
+  readonly pen: string;
+  readonly cap: readonly [string, string, string]; // the tiny mushroom on it
+}
+const GARDEN_LOG: LogLook = {
+  bark: ['#c08c58', '#8a5a33', '#5e3a20'],
+  groove: '#4a2c16',
+  cut: ['#f0d3a0', '#d9ae73', '#b5824f'],
+  ring: '#a07040',
+  pen: EARTH_LINE,
+  cap: ['#ffab9a', '#ee5c4c', '#c8372c'],
+};
+
+// A log lying on the ground, w long and h high, its sawn end toward the viewer's right: grass has grown over
+// it and up round its foot. (0, 0) is its bottom-left corner.
+export function drawLog(c: Ctx, w: number, h: number, look = GARDEN_LOG, ground = GARDEN_GROUND) {
   const r = h / 2,
+    end = w - r * 0.55, // the middle of the sawn end
     body = () => roundRect(c, 0, -h, w, h, r);
-  glow(c, w / 2, 1, w * 0.62, '#173d1f', 0.35, 5);
   body();
-  c.fillStyle = linear(c, 0, -h, 0, 0, ['#b5824f', '#8a5a33', '#5e3a20']);
+  c.fillStyle = linear(c, 0, -h, 0, 0, look.bark);
   c.fill();
   inside(c, body, () => {
-    // grooves in the bark
-    for (let i = 0; i < 5; i++) {
-      c.beginPath();
-      const y = -h + 6 + i * 5;
-      c.moveTo(4, y);
-      c.bezierCurveTo(w * 0.3, y - 2, w * 0.6, y + 2, w - 8, y - 1);
-      line(c, '#4a2c16', 1.4, 0.45);
-    }
-    glow(c, w * 0.35, -h + 6, w * 0.4, '#ffffff', 0.25, 4);
-    // moss along the top
-    for (let i = 0; i < 9; i++) {
-      circle(c, 6 + (i * (w - 16)) / 8, -h + 2, 4.5 - (i % 3));
-      c.fillStyle = i % 2 ? '#7cc644' : '#5aa83a';
+    // grooves in the bark, each thin at both ends
+    for (const [x0, x1, y, wide] of [
+      [8, 40, 0.42, 2.4],
+      [22, 56, 0.56, 2.2],
+      [5, 30, 0.7, 2.4],
+      [34, 54, 0.78, 1.8],
+      [12, 46, 0.9, 2],
+    ]) {
+      brush(c, [x0, -h * (1 - y)], [(x0 + x1) / 2, -h * (1 - y) + 2], [x1, -h * (1 - y)], swell(wide));
+      c.fillStyle = rgba(look.groove, 0.55);
       c.fill();
     }
   });
   body();
-  line(c, EARTH_LINE, 2.6);
-  // the cut end, with its rings
-  ellipse(c, w - r * 0.55, -r, r * 0.55, r - 1.5);
-  c.fillStyle = radial(c, w - r * 0.55, -r, r, ['#f0d3a0', '#d9ae73', '#b5824f']);
+  line(c, look.pen, 2.8);
+  // the sawn end, with its rings
+  ellipse(c, end, -r, r * 0.55, r - 1.5);
+  c.fillStyle = radial(c, end, -r, r, look.cut);
   c.fill();
-  line(c, EARTH_LINE, 2);
+  line(c, look.pen, 2.2);
   for (const k of [0.7, 0.42, 0.18]) {
-    ellipse(c, w - r * 0.55, -r, r * 0.55 * k, (r - 1.5) * k);
-    line(c, '#a07040', 1.1, 0.7);
+    ellipse(c, end, -r, r * 0.55 * k, (r - 1.5) * k);
+    line(c, look.ring, 1.2, 0.7);
   }
+  moss(c, ground, 4, end - 3, () => -h + 0.5, cushion(10), 61, { wide: [9, 15] });
   // a tiny mushroom on top
-  ellipse(c, w * 0.3, -h - 4, 6, 4.5);
-  c.fillStyle = radial(c, w * 0.3 - 2, -h - 6, 7, ['#ff9d8a', '#e2463a']);
+  const mx = w * 0.3,
+    my = -h - 3;
+  roundRect(c, mx - 2.2, my - 1, 4.4, 6, 2);
+  c.fillStyle = '#fff3da';
   c.fill();
-  line(c, '#8a1f17', 1.5);
-  c.fillStyle = '#fff';
-  for (const [dx, dy] of [
-    [-2, -6],
-    [2.5, -5],
+  line(c, look.pen, 1.4);
+  c.beginPath();
+  c.moveTo(mx - 7, my);
+  c.bezierCurveTo(mx - 7, my - 10, mx + 7, my - 10, mx + 7, my);
+  c.quadraticCurveTo(mx, my + 2.4, mx - 7, my);
+  c.closePath();
+  c.fillStyle = radial(c, mx, my - 3, 9, look.cap, mx - 2.5, my - 6);
+  c.fill();
+  line(c, look.pen, 1.6);
+  for (const [dx, dy, size] of [
+    [-3, -3.4, 1.2],
+    [1.8, -4.8, 1.4],
   ]) {
-    circle(c, w * 0.3 + dx, -h + dy, 1.1);
+    circle(c, mx + dx, my + dy, size);
+    c.fillStyle = '#fff';
     c.fill();
   }
+  melt(c, [0, -2], [0, 2]);
+  for (const [u, seed] of [
+    [0.2, 61],
+    [0.5, 62],
+    [0.79, 63],
+  ])
+    drawFoot(c, w * u, 20, seeded(seed), ground.blades);
+  behind(c, () => glow(c, w / 2, 1, w * 0.55, ground.shade, 0.4, 5));
 }
 
-// A patch of brambles: a low tangle of thorny stems that hurts to touch, dark and spiky so it reads as
-// danger at a glance; (0, 0) is its bottom-left corner.
-export function drawThorns(c: Ctx, w: number) {
-  const rand = seeded(41);
-  glow(c, w / 2, 1, w * 0.62, '#173d1f', 0.4, 5);
-  const stems: [number, number, number][] = []; // [x where it starts, x where it ends, height]
-  for (let i = 0; i < 9; i++) stems.push([rand() * w * 0.45, w * 0.55 + rand() * w * 0.45, 13 + rand() * 13]);
-  const arc = ([x0, x1, hh]: [number, number, number]) => {
-    c.beginPath();
-    c.moveTo(x0, 1);
-    c.bezierCurveTo(x0 + (x1 - x0) * 0.15, -hh * 1.25, x1 - (x1 - x0) * 0.2, -hh * 1.1, x1, -1);
-  };
-  for (const s of stems) {
-    arc(s);
-    line(c, '#24070f', 6);
+// A patch of brambles: a few thick stems arching over each other, with big thorns along the outside of every
+// arch, dark and spiky so it reads as danger at a glance; (0, 0) is its bottom-left corner.
+export function drawThorns(c: Ctx, w: number, grass: readonly string[] = GARDEN_GROUND.blades) {
+  // each arch: where it starts and ends, how high it goes, how thick it is, and where its thorns are; the
+  // farthest first
+  for (const [x0, x1, high, thick, thorns] of [
+    [w * 0.42, w - 4, 25, 6, [0.3, 0.52, 0.72, 0.88]],
+    [3, w * 0.62, 28, 6.4, [0.12, 0.28, 0.45, 0.62, 0.8]],
+    [w * 0.3, w * 0.84, 15, 5.6, [0.2, 0.5, 0.8]],
+  ] as const) {
+    const at = (u: number): Pt => {
+      const a = Math.PI * (1 + u);
+      return [
+        (x0 + x1) / 2 + ((x1 - x0) / 2) * Math.cos(a),
+        6 + (high + 2) * Math.sin(a) * (1 + 0.08 * Math.cos(a)),
+      ];
+    };
+    const stem = () => {
+      c.beginPath();
+      for (let i = 0; i <= 30; i++) c.lineTo(...at(i / 30));
+    };
+    for (const u of thorns) {
+      const [x, y] = at(u),
+        [ax, ay] = at(u - 0.02),
+        [bx, by] = at(u + 0.02),
+        out = Math.atan2(by - ay, bx - ax) - Math.PI / 2, // away from the middle of the arch
+        long = thick * 0.5 + (high > 20 ? 10.5 : 8.5),
+        tip = (turn: number, far: number): Pt => [
+          x + Math.cos(out + turn) * far,
+          y + Math.sin(out + turn) * far,
+        ];
+      brush(c, [x, y], tip(0, long * 0.6), tip(0.2, long), taper(9.5, 0.6));
+      c.fillStyle = '#fff1d6';
+      c.fill();
+      line(c, '#3a0b18', 1.7);
+    }
+    stem();
+    line(c, '#3a0b18', thick + 3.4);
+    stem();
+    line(c, '#9b3050', thick);
+    c.save();
+    c.translate(-0.9, -1.2);
+    stem();
+    line(c, '#dd7390', thick * 0.26, 0.85);
+    c.restore();
   }
-  for (const s of stems) {
-    arc(s);
-    line(c, '#9b3050', 3);
-  }
-  // thorns sticking out of the stems, every way
-  for (let i = 0; i < 30; i++) {
-    const [x0, x1, hh] = stems[i % stems.length],
-      u = 0.12 + rand() * 0.76,
-      x = x0 + (x1 - x0) * u,
-      y = -hh * 0.9 * Math.sin(u * Math.PI),
-      a = -Math.PI / 2 + (rand() - 0.5) * 2.8;
-    c.beginPath();
-    c.moveTo(x + Math.cos(a + 1.5) * 2.6, y + Math.sin(a + 1.5) * 2.6);
-    c.lineTo(x + Math.cos(a) * 9, y + Math.sin(a) * 9);
-    c.lineTo(x + Math.cos(a - 1.5) * 2.6, y + Math.sin(a - 1.5) * 2.6);
-    c.closePath();
-    c.fillStyle = '#fff1d6';
+  for (const [x, y, turn] of [
+    [w * 0.46, -22, -0.45],
+    [w * 0.8, -17, -2.5],
+  ]) {
+    leaf(c, x, y, 13, 5, turn);
+    c.fillStyle = '#55993f';
     c.fill();
-    line(c, '#24070f', 1.4);
+    line(c, LEAF_LINE, 1.6);
   }
-  for (let i = 0; i < 4; i++) {
-    const x = 8 + rand() * (w - 16),
-      y = -8 - rand() * 12;
-    leaf(c, x, y, 11, 4, -Math.PI / 2 + (rand() - 0.5) * 2.2);
-    c.fillStyle = '#3f7a35';
-    c.fill();
-    line(c, LEAF_LINE, 1.4);
-  }
+  drawFoot(c, w * 0.5, w * 0.98, seeded(41), grass);
+  melt(c, [0, 0], [0, 5]);
+  behind(c, () => glow(c, w / 2, 2, w * 0.62, '#173d1f', 0.45, 5));
 }
 
 // The sign by Pip's gate at the start; (0, 0) is the foot of its post.
 export function drawSign(c: Ctx, text: string) {
-  glow(c, 0, 1, 34, '#173d1f', 0.35, 6);
-  roundRect(c, -4, -70, 8, 70, 3);
+  roundRect(c, -4, -70, 8, 76, 3);
   c.fillStyle = linear(c, -4, 0, 4, 0, ['#b5824f', '#7a4e2c']);
   c.fill();
   line(c, EARTH_LINE, 2.2);
@@ -467,32 +265,27 @@ export function drawSign(c: Ctx, text: string) {
   c.textBaseline = 'middle';
   c.fillStyle = '#5a3418';
   c.fillText(text, -4, -69);
-  // a little pot of flowers at its foot
-  roundRect(c, -22, -16, 18, 16, 3);
-  c.fillStyle = linear(c, 0, -16, 0, 0, ['#e88a5a', '#b8552e']);
-  c.fill();
-  line(c, EARTH_LINE, 1.8);
-  for (const [x, col] of [
-    [-17, '#ffd23f'],
-    [-9, '#ff8fb1'],
-  ] as const) {
-    c.beginPath();
-    c.moveTo(x, -16);
-    c.lineTo(x, -26);
-    line(c, '#3f9d3a', 2);
-    circle(c, x, -28, 4);
-    c.fillStyle = col;
-    c.fill();
-    line(c, EARTH_LINE, 1);
+  // it stands in the grass, with a couple of flowers come up beside it
+  for (const [x, kind, size] of [
+    [-11, 3, 0.95],
+    [9, 4, 0.8],
+  ]) {
+    c.save();
+    c.translate(x, 2);
+    c.scale(size, size);
+    drawFlower(c, kind, seeded(70 + kind));
+    c.restore();
   }
+  melt(c, [0, -5], [0, 1]);
+  drawFoot(c, 0, 22, seeded(43));
+  behind(c, () => glow(c, 0, 1, 34, '#173d1f', 0.35, 6));
 }
 
-// Sunny's gate at the end of the path: an arch of trellis wound with vines and sunflowers, and a sign hanging
+// Sunny's gate at the end of the path: a wooden arch wound with vines and sunflowers, and a sign hanging
 // from it; (0, 0) is the middle of its foot.
 export function drawGate(c: Ctx, text: string) {
   const half = 62,
     top = -176;
-  glow(c, 0, 2, half + 30, '#173d1f', 0.35, 8);
   // the arch: two posts and a curve, in wood
   const arch = () => {
     c.beginPath();
@@ -501,6 +294,38 @@ export function drawGate(c: Ctx, text: string) {
     c.bezierCurveTo(-half, top - 8, half, top - 8, half, top + 50);
     c.lineTo(half, 0);
   };
+  // a vine winding round it from either foot to the top: at(u) is the middle of the wood there, and the vine
+  // swings from one edge of it to the other
+  const turns = 4,
+    post = 0.61, // how much of the way is the straight post
+    at = (u: number): Pt => {
+      if (u < post) return [half, ((top + 50) * u) / post];
+      const t = ((u - post) / (1 - post)) * 0.5,
+        s = 1 - t;
+      return [
+        half * (s ** 3 + 3 * s * s * t - 3 * s * t * t - t ** 3),
+        (top + 50) * (s ** 3 + t ** 3) + (top - 8) * 3 * s * t,
+      ];
+    },
+    vine = (u: number): Pt => {
+      const [x, y] = at(u),
+        [x1, y1] = at(u + 0.004),
+        out = (Math.sin(u * TAU * turns) * 9) / Math.hypot(x1 - x, y1 - y);
+      return [x - (y1 - y) * out, y + (x1 - x) * out];
+    },
+    // the turns that go in front of the wood, or the ones behind it
+    winding = (front: boolean) => {
+      for (const side of [-1, 1])
+        for (let k = front ? 0 : 0.5; k < turns; k++) {
+          c.beginPath();
+          for (let i = -8; i <= 8; i++) {
+            const [x, y] = vine(Math.min(1, Math.max(0, (k + i / 32) / turns)));
+            c.lineTo(x * side, y);
+          }
+          line(c, '#3f8a3a', 3.2);
+        }
+    };
+  winding(false);
   arch();
   line(c, EARTH_LINE, 15);
   arch();
@@ -510,34 +335,19 @@ export function drawGate(c: Ctx, text: string) {
   arch();
   line(c, '#e6b880', 3, 0.8);
   c.restore();
-  // trellis slats between the posts, over the top only
-  for (let i = 1; i < 6; i++) {
-    const x = -half + (i * half * 2) / 6;
-    c.beginPath();
-    c.moveTo(x, top + 4 + Math.abs(x) * 0.12);
-    c.lineTo(x, top + 34);
-    line(c, '#a87445', 3, 0.85);
-  }
-  // vines winding up both posts and over the arch
+  winding(true);
+  // a leaf wherever it comes round an edge
   const rand = seeded(47);
-  const vine = (side: number) => {
-    c.beginPath();
-    for (let y = 0; y >= top + 30; y -= 6) c.lineTo(side * half + Math.sin(y * 0.09) * 7, y);
-    for (let u = 0; u <= 1; u += 0.05)
-      c.lineTo(side * half * (1 - u) + Math.sin(u * 9) * 5, top + 30 - Math.sin(u * Math.PI * 0.5) * 32);
-    line(c, '#3f8a3a', 3);
-  };
-  vine(-1);
-  vine(1);
-  for (let i = 0; i < 22; i++) {
-    const side = i % 2 ? 1 : -1,
-      y = -10 - rand() * (top * -1 - 30),
-      x = side * half + Math.sin(y * 0.09) * 7;
-    leaf(c, x, y, 13, 5, (side > 0 ? 0 : Math.PI) + (rand() - 0.5) * 1.6);
-    c.fillStyle = mix('#6fcd4c', '#4fae3f', rand());
-    c.fill();
-    line(c, LEAF_LINE, 1.5);
-  }
+  for (const side of [-1, 1])
+    for (let i = 0; i < turns * 2 - 1; i++) {
+      const [x, y] = vine((0.25 + i * 0.5) / turns),
+        outward = i % 2 ? Math.PI + 0.5 : -0.5,
+        turn = outward + (rand() - 0.5) * 0.5;
+      leaf(c, x * side, y, 12 + rand() * 3, 5, side > 0 ? turn : Math.PI - turn);
+      c.fillStyle = mix('#6fcd4c', '#4fae3f', rand());
+      c.fill();
+      line(c, LEAF_LINE, 1.5);
+    }
   // three sunflowers on the arch: Sunny's family, all in a much better mood
   for (const [x, y, s] of [
     [-34, top + 18, 0.85],
@@ -575,6 +385,9 @@ export function drawGate(c: Ctx, text: string) {
   c.textBaseline = 'middle';
   c.fillStyle = '#8a4f12';
   c.fillText(text, 0, top + 57.5);
+  melt(c, [0, -7], [0, -1]);
+  for (const side of [-1, 1]) drawFoot(c, side * half, 26, seeded(48 + side));
+  behind(c, () => glow(c, 0, 2, half + 30, '#173d1f', 0.35, 8));
 }
 
 // The flower a grumpy plant turns into once cheered up, smiling; (0, 0) is where its stem meets the ground.
@@ -619,143 +432,33 @@ function drawBloom(c: Ctx, kind: number) {
 
 // ---- the landscape behind the stage, as strips that repeat ----
 
-const mountainY = (x: number) =>
-  318 -
-  48 * Math.abs(wave(x, 2 * FAR_P, 4, 0.7)) -
-  20 * Math.abs(wave(x, 2 * FAR_P, 9, 2)) -
-  5 * wave(x, FAR_P, 15);
-const farY = (x: number) => 362 - 26 * wave(x, FAR_P, 2, 1) - 12 * wave(x, FAR_P, 6, 0.4);
+const FAR: Span = { x0: 0, x1: FAR_P, loops: true };
+const MEADOW: Span = { x0: 0, x1: MEADOW_P, loops: true };
+const MEADOW_TOP = 352; // the tops of its bushes stay below this
 const meadowY = (x: number) => 404 - 22 * wave(x, MEADOW_P, 1, 3.2) - 9 * wave(x, MEADOW_P, 3, 1.6);
 
-// The outline of a hill: everything under y(x) from x0 to x1, down to `bottom`.
-function ridge(c: Ctx, y: (x: number) => number, x0: number, x1: number, bottom: number) {
-  c.beginPath();
-  c.moveTo(x0, bottom);
-  for (let x = x0; x <= x1; x += 8) c.lineTo(x, y(x));
-  c.lineTo(x1, y(x1));
-  c.lineTo(x1, bottom);
-  c.closePath();
-}
-
-function drawMountains(c: Ctx) {
-  ridge(c, mountainY, 0, FAR_P, GROUND);
-  c.fillStyle = linear(c, 0, 245, 0, 400, ['#a5c5ea', '#cfe4f3', '#e6f3f4']);
-  c.fill();
-  inside(
-    c,
-    () => ridge(c, mountainY, 0, FAR_P, GROUND),
-    () => {
-      c.strokeStyle = 'rgba(255,255,255,0.5)';
-      c.lineWidth = 5;
-      c.beginPath();
-      for (let x = 0; x <= FAR_P; x += 8) c.lineTo(x, mountainY(x) + 1);
-      c.stroke();
-      for (let x = 0; x <= FAR_P; x += 60) glow(c, x + 20, mountainY(x + 20) + 46, 70, '#ffffff', 0.22, 26);
-    },
-  );
-}
-
-// A little cottage far away, at (x, y) on its hill.
-function farCottage(c: Ctx, x: number, y: number, roof: string) {
-  c.fillStyle = '#fff4de';
-  c.fillRect(x - 10, y - 12, 20, 12);
-  c.fillStyle = 'rgba(190,170,140,0.5)';
-  c.fillRect(x + 3, y - 12, 7, 12);
-  c.beginPath();
-  c.moveTo(x - 13, y - 11);
-  c.lineTo(x, y - 23);
-  c.lineTo(x + 13, y - 11);
-  c.closePath();
-  c.fillStyle = roof;
-  c.fill();
-  c.fillStyle = '#8a6a55';
-  c.fillRect(x - 2, y - 7, 4, 7);
-  for (let i = 0; i < 3; i++) glow(c, x + 8 + i * 5, y - 30 - i * 9, 6 + i * 2, '#ffffff', 0.5 - i * 0.12);
-}
-
-function drawFarHills(c: Ctx) {
-  const rand = seeded(21);
-  for (let x = 0; x < FAR_P; x += 9 + rand() * 9) {
-    const r = 5 + rand() * 6,
-      y = farY(x) - r * 0.25 + rand() * 3,
-      fill = mix('#86c2a4', '#74b596', rand());
-    repeat(FAR_P, (dx) => {
-      circle(c, x + dx, y, r);
-      c.fillStyle = fill;
-      c.fill();
-    });
-  }
-  ridge(c, farY, 0, FAR_P, GROUND);
-  c.fillStyle = linear(c, 0, 326, 0, 440, ['#9bd0b1', '#b7dfc0', '#d2ecd0']);
-  c.fill();
-  inside(
-    c,
-    () => ridge(c, farY, 0, FAR_P, GROUND),
-    () => {
-      for (let i = 0; i < 120; i++) {
-        const x = rand() * FAR_P,
-          y = farY(x) + 6 + rand() * 46,
-          r = 3 + rand() * 4;
-        repeat(FAR_P, (dx) => {
-          circle(c, x + dx, y, r);
-          c.fillStyle = rgba('#7fbe9d', 0.55);
-          c.fill();
-          circle(c, x + dx - r * 0.3, y - r * 0.35, r * 0.55);
-          c.fillStyle = rgba('#b9e6c4', 0.6);
-          c.fill();
-        });
-      }
-    },
-  );
-  for (const [x, roof] of [
-    [300, '#e8806a'],
-    [1180, '#7aa8e8'],
-    [1560, '#e8b36a'],
-  ] as const)
-    farCottage(c, x, farY(x) + 3, roof);
-}
-
-function drawMeadow(c: Ctx) {
-  const rand = seeded(5);
-  ridge(c, meadowY, 0, MEADOW_P, GROUND);
-  c.fillStyle = linear(c, 0, 374, 0, GROUND, ['#b6ea8e', '#98da75', '#84cd67']);
-  c.fill();
-  inside(
-    c,
-    () => ridge(c, meadowY, 0, MEADOW_P, GROUND),
-    () => {
-      // soft bushes along the far edge and flowers dotted over it
-      for (let i = 0; i < 14; i++) {
-        const x = rand() * MEADOW_P,
-          r = 10 + rand() * 12;
-        repeat(MEADOW_P, (dx) => {
-          circle(c, x + dx, meadowY(x) + r * 0.5, r);
-          c.fillStyle = rgba('#79c561', 0.65);
-          c.fill();
-          circle(c, x + dx - r * 0.3, meadowY(x) + r * 0.25, r * 0.6);
-          c.fillStyle = rgba('#a8e48a', 0.6);
-          c.fill();
-        });
-      }
-      const dots = ['#ffffff', '#ffe066', '#ff9fc0', '#c7a6ff'];
-      for (let i = 0; i < 240; i++) {
-        const x = rand() * MEADOW_P,
-          y = meadowY(x) + 8 + rand() * (GROUND - meadowY(x) - 8),
-          r = 1 + rand() * 1.6,
-          fill = dots[i % dots.length];
-        repeat(MEADOW_P, (dx) => {
-          circle(c, x + dx, y, r);
-          c.fillStyle = fill;
-          c.fill();
-        });
-      }
-      c.fillStyle = linear(c, 0, GROUND - 24, 0, GROUND, ['rgba(70,140,60,0)', 'rgba(70,140,60,0.35)']);
-      c.fillRect(0, GROUND - 24, MEADOW_P, 24);
-    },
-  );
-  ridge(c, meadowY, 0, MEADOW_P, GROUND);
-  line(c, '#e2fab0', 3, 0.7);
-}
+const MEADOW_BUSHES = [
+  [96, 13],
+  [118, 18],
+  [143, 12],
+  [430, 12],
+  [452, 16],
+  [770, 14],
+  [794, 19],
+  [822, 15],
+  [842, 10],
+] as const;
+const MEADOW_FLOWERS: readonly Patch[] = [
+  [60, 34, 40, '#ffffff'],
+  [214, 22, 26, '#ffe680'],
+  [300, 46, 44, '#ff9ec2'],
+  [452, 30, 34, '#ffffff'],
+  [560, 50, 40, '#c7a9ff'],
+  [668, 24, 30, '#ffe680'],
+  [790, 48, 46, '#ffffff'],
+  [884, 26, 28, '#ff9ec2'],
+  [976, 52, 36, '#ffe680'],
+];
 
 // A picket fence, a strip that repeats; the posts stand on the ground line.
 function drawFence(c: Ctx) {
@@ -835,11 +538,17 @@ function drawCottage(c: Ctx) {
       c.fill();
     }
   }
-  // the roof: thatch-coloured, rounded, with a chimney
-  roundRect(c, 34, -132, 16, 36, 3);
-  c.fillStyle = '#c96a58';
+  // a chimney behind the roof
+  c.beginPath();
+  c.rect(33, -162, 18, 50);
+  c.fillStyle = linear(c, 33, 0, 51, 0, ['#e08a72', '#b85a46']);
   c.fill();
-  line(c, EARTH_LINE, 2);
+  line(c, EARTH_LINE, 2.4);
+  roundRect(c, 29.5, -167, 25, 8, 3);
+  c.fillStyle = linear(c, 30, 0, 55, 0, ['#f0a68c', '#c96a58']);
+  c.fill();
+  line(c, EARTH_LINE, 2.4);
+  // the roof, round as a loaf
   const roof = () => {
     c.beginPath();
     c.moveTo(-82, -78);
@@ -862,7 +571,93 @@ function drawCottage(c: Ctx) {
   });
   roof();
   line(c, EARTH_LINE, 2.6);
-  for (let i = 0; i < 3; i++) glow(c, 46 + i * 6, -146 - i * 14, 8 + i * 3, '#ffffff', 0.55 - i * 0.14);
+  // the kettle is on
+  for (const [x, y, r] of [
+    [44, -176, 7],
+    [50, -189, 10],
+    [59, -206, 13],
+  ])
+    glow(c, x, y, r * 1.5, '#ffffff', 0.75);
+}
+
+// A patch of sunflowers behind the fence, nodding in the sun: Sunny's meadow must be near. They are scenery,
+// so they have no outlines and no faces. (0, 0) is the middle of their feet.
+function drawSunflowers(c: Ctx) {
+  for (const [x, h, size, lean] of [
+    [-30, 92, 0.8, -8],
+    [34, 100, 0.86, 8],
+    [2, 124, 1, 3],
+  ]) {
+    const top: Pt = [x + lean, -h];
+    brush(c, [x, 6], [x - lean * 0.6, -h * 0.5], top, taper(6, 4));
+    c.fillStyle = linear(c, x - 3, 0, x + 3, 0, ['#7fcf5c', '#4a9e42']);
+    c.fill();
+    for (const [up, side] of [
+      [0.3, -1],
+      [0.46, 1],
+      [0.62, -1],
+    ]) {
+      leaf(c, x + lean * up * 0.4, -h * up, 22 * size, 8 * size, side > 0 ? -0.35 : Math.PI + 0.35, 0.45);
+      c.fillStyle = linear(c, x - 22, 0, x + 22, 0, ['#8ad765', '#55ab4a']);
+      c.fill();
+    }
+    for (const [n, long, wide, turn, lit, deep] of [
+      [13, 17, 5.4, 0.24, '#f7bb3a', '#ee9f26'],
+      [13, 15, 5, 0, '#ffe27a', '#ffc93c'],
+    ] as const)
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU + turn;
+        leaf(
+          c,
+          top[0] + Math.cos(a) * 7 * size,
+          top[1] + Math.sin(a) * 7 * size,
+          long * size,
+          wide * size,
+          a,
+        );
+        c.fillStyle = i % 2 ? lit : mix(lit, deep, 0.5);
+        c.fill();
+      }
+    circle(c, ...top, 9.5 * size);
+    c.fillStyle = radial(c, ...top, 10 * size, ['#b98350', '#8a5a30', '#6d4423'], top[0] - 3, top[1] - 3);
+    c.fill();
+  }
+  // the morning air in front of them keeps them behind what Pip has to look out for
+  c.globalCompositeOperation = 'source-atop';
+  c.fillStyle = 'rgba(222,244,214,0.2)';
+  c.fillRect(-65, -152, 130, 160);
+  c.globalCompositeOperation = 'source-over';
+}
+
+// The ground, from end to end: a strip that repeats, the edge of a pit, and every pit a stage has.
+export function bakeStageGround(
+  scene: Scene,
+  name: string,
+  pits: Iterable<number>,
+  look: GroundLook,
+  over?: (c: Ctx) => void,
+) {
+  const tall = GROUND_BOTTOM - GROUND_TOP;
+  // A tiling strip repeats up and down too: when the camera zooms (the title's opening, a hit's punch), its
+  // top edge can pick up a sliver of its bottom row, a dark line along the grass. The bottom rows are below
+  // the screen anyway, so they are left empty.
+  bake(scene, `${name}-ground`, TILE, tall, 0, -GROUND_TOP, (c) => {
+    drawGround(c, { x0: 0, x1: TILE, loops: true }, seeded(3), look);
+    over?.(c);
+    c.clearRect(0, GROUND_BOTTOM - 2, TILE, 2);
+  });
+  bake(scene, `${name}-ground-end`, 40, tall, 22, -GROUND_TOP, (c) => drawGroundEnd(c, look));
+  for (const w of pits)
+    bake(
+      scene,
+      `${name}-pit-${w}`,
+      w,
+      tall,
+      0,
+      -GROUND_TOP,
+      (c) => drawPit(c, w, seeded(33), look),
+      sharpest(w),
+    );
 }
 
 // Sunny far away over the hills, still grumpy: pale and hazy like everything that far, but his own colours.
@@ -895,43 +690,48 @@ function drawFarSunny(c: Ctx) {
 }
 
 export function bakeStage(scene: Scene) {
-  // A tiling strip repeats up and down too: when the camera zooms (the title's opening, a hit's punch), its
-  // top edge can pick up a sliver of its bottom row, a dark line along the grass. The bottom rows are below
-  // the screen anyway, so they are left empty.
-  bake(scene, 'stage-ground', TILE, GROUND_BOTTOM - GROUND_TOP, 0, -GROUND_TOP, (c) => {
-    drawGroundStrip(c);
-    c.clearRect(0, GROUND_BOTTOM - 2, TILE, 2);
-  });
-  bake(scene, 'stage-ground-end', 40, GROUND_BOTTOM - GROUND_TOP, 22, -GROUND_TOP, (c) => drawGroundEnd(c));
-  bake(scene, 'stage-pit', 100, GROUND_BOTTOM - GROUND + 2, 0, -(GROUND - 2), (c) => drawPit(c, 100));
+  const sizes = layoutSizes(STAGES[SUNFLOWER.stage]);
+  bakeStageGround(scene, 'stage', sizes.pits, GARDEN_GROUND);
   bake(scene, 'stage-log', 80, 50, 4, 44, (c) => drawLog(c, 70, 30));
-  bake(scene, 'stage-thorns', 84, 40, 6, 36, (c) => drawThorns(c, 72));
-  bake(scene, 'stage-sign', 130, 100, 64, 96, (c) => drawSign(c, SUNFLOWER.sign));
-  bake(scene, 'stage-gate', 190, 210, 95, 204, (c) => drawGate(c, SUNFLOWER.gate));
+  bake(scene, 'stage-thorns', 92, 46, 10, 38, (c) => drawThorns(c, 72));
+  bake(scene, 'stage-sign', 130, 104, 64, 96, (c) => drawSign(c, SUNFLOWER.sign));
+  bake(scene, 'stage-gate', 190, 212, 95, 204, (c) => drawGate(c, SUNFLOWER.gate));
   for (let i = 0; i < BLOOMS; i++) bake(scene, `stage-bloom-${i}`, 44, 62, 22, 58, (c) => drawBloom(c, i));
   // leaf pads (the arena's, baked again so they sit on the stage's own atlas page with their stalks), in
   // every width a stage uses, and a stalk for every height they stand at
-  const widths = new Set<number>(),
-    drops = new Set<number>();
-  for (const p of STAGES[SUNFLOWER.stage].platforms) {
-    widths.add(p.w);
-    drops.add(GROUND - p.y - 8);
-  }
-  for (const w of widths)
+  for (const w of sizes.pads)
     bake(scene, `stage-pad-${w}`, w + 44, 48, w / 2 + 20, 15, (c) => drawLeafPlatform(c, w));
-  for (const drop of drops)
+  for (const drop of sizes.stalks)
     bake(scene, `stage-stalk-${drop}`, 76, drop + 8, 38, 2, (c) => drawStalk(c, drop, drop % 2 ? 12 : -10));
   bake(scene, 'stage-pad-shadow', 180, 20, 90, 10, (c) => glow(c, 0, 0, 86, '#173d1f', 0.32, 8), SOFT);
 
-  bake(scene, 'stage-mountains', FAR_P, GROUND - LAND_TOP, 0, -LAND_TOP, drawMountains, SOFT);
-  bake(scene, 'stage-far', FAR_P, GROUND - LAND_TOP, 0, -LAND_TOP, drawFarHills, SOFT);
-  bake(scene, 'stage-meadow', MEADOW_P, GROUND - 366, 0, -366, drawMeadow);
+  const tall = GROUND - LAND_TOP;
+  bake(scene, 'stage-mountains', FAR_P, tall, 0, -LAND_TOP, (c) => drawMountains(c, FAR), SOFT);
+  bake(
+    scene,
+    'stage-far',
+    FAR_P,
+    tall,
+    0,
+    -LAND_TOP,
+    (c) =>
+      drawFarHills(c, FAR, [
+        [300, '#e8806a'],
+        [1180, '#7aa8e8'],
+        [1560, '#e8b36a'],
+      ]),
+    SOFT,
+  );
+  bake(scene, 'stage-meadow', MEADOW_P, GROUND - MEADOW_TOP, 0, -MEADOW_TOP, (c) =>
+    drawHillside(c, meadowY, MEADOW, MEADOW_BUSHES, MEADOW_FLOWERS),
+  );
   bake(scene, 'stage-fence', FENCE_P, GROUND + 4 - 428, 0, -428, drawFence);
-  bake(scene, 'stage-cottage', 200, 170, 100, 160, drawCottage);
+  bake(scene, 'stage-cottage', 200, 232, 100, 222, drawCottage);
   for (let i = 0; i < HEDGES; i++)
     bake(scene, `stage-hedge-${i}`, 150, 70, 75, 64, (c) =>
       drawHedge(c, 0, 0, 120 - i * 20, 40 - i * 6, seeded(80 + i), i ? '#ff9fc0' : '#ffffff'),
     );
+  bake(scene, 'stage-sunflowers', 130, 160, 65, 152, drawSunflowers);
   bake(scene, 'stage-far-sunny', 90, 200, 45, 196, drawFarSunny, SOFT);
   bake(
     scene,
@@ -940,21 +740,14 @@ export function bakeStage(scene: Scene) {
     70,
     0,
     70,
-    (c) => {
-      // out-of-focus grass along the bottom of the screen, in a strip that repeats
-      const rand = seeded(92);
-      for (let x = 0; x < TILE; x += 4 + rand() * 5) {
-        const h = 14 + rand() * 20 + Math.max(0, wave(x, TILE, 3)) * 14,
-          w = 7 + rand() * 4,
-          lean = (rand() - 0.5) * 16,
-          fill = [mix('#12512f', '#1b6a3e', rand()), mix('#2a8850', '#44a765', rand())] as const;
-        repeat(TILE, (dx) => {
-          blade(c, x + dx, 4, h, w, lean);
-          c.fillStyle = linear(c, 0, 0, 0, -h, [fill[0], fill[1]]);
-          c.fill();
-        });
-      }
-    },
+    (c) =>
+      drawFrontGrass(
+        c,
+        { x0: 0, x1: TILE, loops: true },
+        seeded(92),
+        FRONT_GRASS,
+        (x) => Math.max(0, wave(x, TILE, 3)) * 14,
+      ),
     SOFT,
   );
 }

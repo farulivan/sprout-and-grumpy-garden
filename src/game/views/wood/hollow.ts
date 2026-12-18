@@ -4,7 +4,7 @@ import { BlendModes, type GameObjects, type Scene } from 'phaser';
 import { GROUND, H, W } from '../../../config';
 import { MO_PLATFORMS } from '../../../sim/bosses/mo';
 import { part, unit } from '../../art/bake';
-import { GROUND_BOTTOM, GROUND_TOP } from '../stage/art';
+import { GROUND_BOTTOM, GROUND_TOP } from '../world/turf';
 import type { Weather } from '../world/weather';
 import type { ArenaGround, ArenaLand, WorldDepths } from '../WorldView';
 import { BRUSH_P, CANOPY_P } from './art';
