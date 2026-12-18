@@ -3,8 +3,9 @@
 import type { Scene } from 'phaser';
 import { TAU } from '../../../config';
 import { bake, HAZY } from '../../art/bake';
-import { EARTH_LINE, LEAF_LINE, mix, rgba } from '../../art/color';
+import { LEAF_LINE, mix, rgba } from '../../art/color';
 import {
+  behind,
   circle,
   type Ctx,
   ellipse,
@@ -19,6 +20,7 @@ import {
   seeded,
   volume,
 } from '../../art/draw';
+import { drawFoot, drawMound, GARDEN_SOIL } from '../world/turf';
 import { bakeSunnyFaces } from './face';
 
 export const HEAD_R = 58; // matches the simulation's weak-spot circle
@@ -130,23 +132,12 @@ function drawLeaf(c: Ctx) {
   line(c, LEAF_LINE, 3.2);
 }
 
+// The heap of earth he grows from, with the grass coming up round it. It hides the end of his stem.
 function drawSoil(c: Ctx) {
   const rand = seeded(14);
-  glow(c, 0, 9, 62, '#2a1608', 0.4, 9);
-  volume(c, () => ellipse(c, 0, 0, 50, 13), 0, 0, 50, 13, {
-    fill: linear(c, 0, -13, 0, 13, ['#b87a48', '#8a5530']),
-    stroke: EARTH_LINE,
-    width: 3,
-    light: 0.3,
-    dark: 0.3,
-  });
-  for (let i = 0; i < 9; i++) {
-    const x = -38 + rand() * 76,
-      y = -5 + rand() * 9;
-    ellipse(c, x, y, 3 + rand() * 3, 2 + rand() * 1.5);
-    c.fillStyle = i % 2 ? 'rgba(74,42,20,0.5)' : 'rgba(226,170,116,0.6)';
-    c.fill();
-  }
+  drawMound(c, 116, 19, rand, GARDEN_SOIL);
+  for (const x of [-46, 45]) drawFoot(c, x, 24, rand);
+  behind(c, () => glow(c, 0, 5, 64, '#2b1408', 0.4, 9));
 }
 
 export function bakeSunny(scene: Scene) {
