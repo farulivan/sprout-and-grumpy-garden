@@ -339,7 +339,15 @@ one world:
   Sunny is blocking, trees, the fence, the turf the fight stands on, and out-of-focus grass in front. The
   layers slide a little as Pip crosses the arena.
 - **Background soft, characters bold.** Far things are pale, hazy and have no outlines. Pip, Sunny and
-  everything that can hurt have dark outlines and strong colour, so they stand out from any backdrop.
+  everything that can hurt have dark outlines and strong colour, so they stand out from any backdrop. A boss
+  seen on the horizon counts as a far thing: he has no outline, and the air in between is laid over him.
+- **Lines fade into the ground.** An outline takes its tint from what it goes round, and it fades out where a
+  thing meets the ground, with grass or moss grown over the foot. A line that closes along the bottom makes a
+  thing look cut out and stuck on.
+- **One shape for each mass.** Turf, moss, leaves, undergrowth and the grass in front are each a single smooth
+  shape with the light and shade inside it, because heaps of dots and loose strokes look rough at this size.
+  Anything long and thin (a blade of grass, a stem, a thorn, a groove in bark) is drawn with a brush that
+  tapers.
 - **One light.** The sun hangs top left, so highlights sit on the upper left of things and shadows on the
   lower right.
 - **The weather follows Sunny's mood.** A clear morning while he sleeps or is only a little grumpy, clouds
@@ -350,11 +358,13 @@ one world:
   The one helpful thing, the dewdrop, glows blue and sends out rings.
 - **Nothing covers the fight.** The only scenery drawn in front of it sits below the line everyone stands on.
 - **The stage is the same garden, walked.** Its layers repeat and slide past at their own speeds (the far
-  hills barely move, the fence hurries by), Sunny grows on the horizon as Pip gets closer, and every plant he
-  cheers up leaves a flower behind.
-- **The wood is painted for dusk.** Its far trees go pale into the last warm light, its giant mushrooms glow but
-  stay well faded so they can't be taken for anything in the fight, and halfway along the weather slowly tints
-  it all into deeper dusk: a moon, more fireflies. Only what hurts and what helps stays untinted and bright.
+  hills barely move, the fence hurries by), and every plant Pip cheers up leaves a flower behind. Sunny is part
+  of that landscape. He moves with the camera as the layers do, at a speed between the ones on either side of
+  him, and grows as his gate gets nearer.
+- **The wood is painted for dusk.** Its far trees go pale into the last warm light and fade out above it, since
+  anything paler than the sky behind it looks like a bubble. Its giant mushrooms glow but stay well faded so
+  they can't be taken for anything in the fight, and halfway along the weather slowly tints it all into deeper
+  dusk: a moon, more fireflies. Only what hurts and what helps stays untinted and bright.
 - **Mo is the boldest thing there.** He has the thickest outline and the strongest colour, and his hollow's mist
   keeps the bright mushrooms behind it from competing with him. All his poison is one acid green. What looks
   solid with a dark rim hurts, and what is soft and see-through never does. Smoke is layers of soft puffs with
@@ -398,14 +408,14 @@ keyboard / gamepad / touch ─► Controls ─► App ──step(input)──►
 | `src/controls.ts`, `src/gamepad.ts` | Keyboard, touch and gamepad merged into one input per step |
 | `src/audio.ts` | Synthesized sound effects and music, each on a bus with its own volume |
 | `src/save.ts` | Easy mode, mute, the music and effects volumes, and the best time for each boss and each stage, in one versioned `localStorage` entry (or in a slot of its own: see "More than one version online") |
-| `src/game/art/` | `draw.ts`: Canvas 2D paths, gradients and shading helpers. `face.ts`: the small shared face. `color.ts`: colour maths and the shared outline pens. `bake.ts`: turns drawings into textures, packs them into an atlas, and bends one along a curve (`Ribbon`). `shared.ts`: parts several views use |
+| `src/game/art/` | `draw.ts`: Canvas 2D paths, tapering brushes, soft edges, gradients and shading helpers. `face.ts`: the small shared face. `color.ts`: colour maths and the shared outline pens. `bake.ts`: turns drawings into textures, packs them into an atlas, and bends one along a curve (`Ribbon`). `shared.ts`: parts several views use |
 | `src/game/views/` | One view per thing on screen. Each bakes its own parts and animates them from the simulation: `PlayerView`, `SunnyView`, `MoView`, `ProjectileViews`, `HazardViews`, `PickupViews`, `WorldView`, and `EnemyViews` (parts in `enemies/art.ts`). `chapterViews.ts` says how each chapter's world looks. `pool.ts` reuses the views of things that come and go |
 | `src/game/views/title/` | Pip's yard (`YardView`), the logo in parts (`Logo`), the studio's sting (`Sting`), and their art (`art.ts`) |
 | `src/game/views/Iris.ts` | The round hole that opens on a scene and closes on it, as old cartoons do: the title's, and each stage's start |
 | `src/game/views/stage/` | A stage's world: `StageWorldView` (the sky that stays put, landscape strips that repeat and slide by how far away they are, the ground with its pits, logs, thorns and leaf pads, the sign, the gate, and the flowers cheered-up plants leave), which lays out any theme, and the Garden Path's theme (`gardenTheme.ts`) and parts (`art.ts`) |
 | `src/game/views/wood/` | The Mushroom Wood's theme (`woodTheme.ts`), its world (`art.ts`), its enemies and bounce pad (`enemyArt.ts`) and Mo's hollow (`hollow.ts`), baked the first time the chapter is played |
 | `src/game/views/mo/` | Mo: his parts and palette (`art.ts`), his layered face (`face.ts`), and the art and views of his two big attacks (`smoke.ts`, `ring.ts`). `bake.ts` bakes all of it on an atlas page of its own. `docs/mo-art/` is the reference art it was drawn from, and `docs/chapter-2-boss-spec.md` the design |
-| `src/game/views/world/` | The arena, one file per layer: `sky.ts`, `air.ts` and `weather.ts` (which blends between the moods: Sunny's four, the title's dawn, and the wood's and Mo's four) are shared; `land.ts` and `ground.ts` are the garden's, handed to `WorldView` by `chapterViews.ts` |
+| `src/game/views/world/` | The arena, one file per layer: `sky.ts`, `air.ts` and `weather.ts` (which blends between the moods: Sunny's four, the title's dawn, and the wood's and Mo's four) are shared, and so is `turf.ts`, which draws the ground of every arena and stage (turf, soil, pits, moss, the grass in front) in the colours it is given; `land.ts` and `ground.ts` are the garden's, handed to `WorldView` by `chapterViews.ts` |
 | `src/game/views/sunny/`, `hazards/` | The bigger views keep their drawing code beside them: Sunny's parts (`art.ts`) and layered face (`face.ts`), the hazards' parts (`art.ts`) |
 | `src/game/scenes/`, `src/game/hud/` | `BootScene` (font, baking), `TitleScene`, `FightScene` and `StageScene` (sync the views every frame; only the one for what is being played runs, and each chapter has a `FightScene` and a `StageScene` of its own; `TitleScene` also stages the opening), `HudScene` (hearts, the boss's bar or the stage's path bar and golden seeds, toasts, the chapter and stage names); `hud/art.ts` bakes the HUD's parts |
 | `src/game/fx.ts`, `motion.ts`, `debug.ts` | Particles, rings, the screen flash, shake and camera punch; small helpers for moving things (`rand`, `easeOutBack`); the hitbox overlay |
@@ -523,10 +533,10 @@ generator: a bot can then copy the fight to look ahead.
 
 **Add a chapter.** Add its profile to `CHAPTERS` in `src/chapters.ts`: its stage and boss, its tunes, and what
 the game says and shows about them. TypeScript then asks for its entry in `CHAPTER_VIEWS`
-(`src/game/views/chapterViews.ts`): the theme of its stage's world, the land and ground of its arena, and the
-light at its gate. `src/main.ts` gives it scenes of its own, so nothing has to hide anything, and the last
-chapter's win card then offers Next chapter by itself (`App.onward`). How to play in `index.html` names the bosses
-by hand, so add a line there.
+(`src/game/views/chapterViews.ts`): the theme of its stage's world, the land and ground of its arena, the colour
+of its soil, and the light at its gate. `src/main.ts` gives it scenes of its own, so nothing has to hide
+anything, and the last chapter's win card then offers Next chapter by itself (`App.onward`). How to play in
+`index.html` names the bosses by hand, so add a line there.
 
 **Add a stage.** Write its layout as data in `src/sim/stage/stages/<name>.ts`, a `StageData`: its length,
 ground and pits, logs, thorns, leaf pads, enemies, dewdrops, golden seeds and gate. Add it to `STAGES` in
