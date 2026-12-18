@@ -105,11 +105,108 @@ export function blob(ctx: Ctx, x: number, y: number, r: number, rand: () => numb
 // A blade of grass from (x, y) up to height h, leaning by lean pixels at the tip.
 export function blade(ctx: Ctx, x: number, y: number, h: number, w: number, lean: number) {
   ctx.beginPath();
+  addBlade(ctx, x, y, h, w, lean);
+}
+// The same added to the current path, so that many of one colour can be filled at once, which is far quicker.
+export function addBlade(ctx: Ctx, x: number, y: number, h: number, w: number, lean: number) {
   ctx.moveTo(x - w / 2, y);
   ctx.quadraticCurveTo(x - w / 2 + lean * 0.3, y - h * 0.6, x + lean, y - h);
   ctx.quadraticCurveTo(x + w / 2 + lean * 0.5, y - h * 0.5, x + w / 2, y);
   ctx.closePath();
 }
+
+// One stroke of a brush along a path: at(u) is where it goes, u running from 0 to 1, and width(u) is how wide
+// it is there, so it can swell and thin out where a plain line would end like a cut pipe. Its far end is
+// round.
+export function sweep(ctx: Ctx, at: (u: number) => Pt, width: (u: number) => number) {
+  const n = 28,
+    pts = Array.from({ length: n + 1 }, (_, i) => at(i / n)),
+    back: Pt[] = []; // down its other side
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => {
+    const a = pts[Math.max(0, i - 1)],
+      b = pts[Math.min(n, i + 1)],
+      dx = b[0] - a[0],
+      dy = b[1] - a[1],
+      k = width(i / n) / 2 / (Math.hypot(dx, dy) || 1);
+    ctx.lineTo(x + dy * k, y - dx * k);
+    back.push([x - dy * k, y + dx * k]);
+  });
+  const [x, y] = pts[n],
+    tip = Math.atan2(y - pts[n - 1][1], x - pts[n - 1][0]);
+  ctx.arc(x, y, width(1) / 2, tip - Math.PI / 2, tip + Math.PI / 2);
+  for (const q of back.reverse()) ctx.lineTo(...q);
+  ctx.closePath();
+}
+// The same along a curve from a to c, bending toward b: a branch, a root, a groove in bark.
+export function brush(ctx: Ctx, a: Pt, b: Pt, c: Pt, width: (u: number) => number) {
+  const along = (u: number, i: 0 | 1) => (1 - u) ** 2 * a[i] + 2 * (1 - u) * u * b[i] + u * u * c[i];
+  sweep(ctx, (u) => [along(u, 0), along(u, 1)], width);
+}
+// Widths for them: from one to another, and thin at both ends.
+export const taper = (from: number, to: number) => (u: number) => from + (to - from) * u;
+export const swell = (most: number) => (u: number) => most * Math.sin(u * Math.PI) ** 0.8;
+
+// The edge of something soft that hangs in rounded lobes, or billows up in them: turf over soil, moss,
+// leaves. Each lobe is [how wide, how deep], and a negative depth goes up. lobe() is one of them as points,
+// from (0, 0) to (its width, 0): a round belly, and a small round dip on either side where it meets the next,
+// so nothing about it looks like teeth.
+export type Lobe = readonly [width: number, depth: number];
+export function lobe([w, d]: Lobe): Pt[] {
+  const dip = Math.min(w * 0.1, Math.abs(d) * 0.35),
+    way = Math.sign(d),
+    half: Pt[] = [];
+  for (let i = 0; i < 5; i++) {
+    const a = ((i / 5) * Math.PI) / 2;
+    half.push([dip * Math.sin(a), way * dip * (1 - Math.cos(a))]);
+  }
+  for (let i = 0; i <= 12; i++) {
+    const u = i / 24;
+    half.push([
+      dip + (w - dip * 2) * u * u * (3 - 2 * u),
+      way * (dip + 4 * (Math.abs(d) - dip) * u * (1 - u)),
+    ]);
+  }
+  return [...half, ...half.map(([x, y]): Pt => [w - x, y]).reverse()];
+}
+// Carry the path on from (x, y) to the right, one lobe after another.
+export function lobes(ctx: Ctx, x: number, y: number, list: readonly Lobe[]) {
+  for (const l of list) {
+    for (const [dx, dy] of lobe(l)) ctx.lineTo(x + dx, y + dy);
+    x += l[0];
+  }
+}
+// Lobes that fill exactly `total`, each about as wide and as deep as it is told, give or take.
+export function lobeRow(
+  total: number,
+  rand: () => number,
+  [w0, w1]: readonly [number, number],
+  [d0, d1]: readonly [number, number],
+): Lobe[] {
+  const widths: number[] = [];
+  for (let sum = 0; sum < total - w0 / 2; sum += widths[widths.length - 1])
+    widths.push(w0 + rand() * (w1 - w0));
+  const fit = total / widths.reduce((a, b) => a + b, 0);
+  return widths.map((w) => [w * fit, d0 + rand() * (d1 - d0)] as const);
+}
+
+// ---- strips that repeat ----
+// A wave that fits k times into a strip p long, so its two ends meet.
+export const wave = (x: number, p: number, k: number, phase = 0) => Math.sin((x / p) * TAU * k + phase);
+// Draw something again a strip to either side, so a feature near one end carries on across the seam. Told where
+// it is and how far it reaches to each side of that, this leaves out the copies that would miss the strip.
+export const repeat = (p: number, draw: (dx: number) => void, x = 0, reach = Infinity) => {
+  for (const dx of [-p, 0, p]) if (x + dx + reach > 0 && x + dx - reach < p) draw(dx);
+};
+// The stretch a drawing covers, from x0 to x1. One that loops is a strip: across() repeats what is drawn on
+// it.
+export interface Span {
+  readonly x0: number;
+  readonly x1: number;
+  readonly loops?: boolean;
+}
+export const across = (s: Span, draw: (dx: number) => void, x = 0, reach = Infinity) =>
+  s.loops ? repeat(s.x1 - s.x0, draw, x - s.x0, reach) : draw(0);
 
 // ---- paint helpers ----
 function addStops(g: CanvasGradient, stops: Stops) {
@@ -133,6 +230,25 @@ export function inside(ctx: Ctx, build: () => void, paint: () => void) {
   ctx.save();
   build();
   ctx.clip();
+  paint();
+  ctx.restore();
+}
+// Rub out what has been drawn, little by little from a (where all of it stays) to b, and everything past b:
+// how a thing sinks into the grass, or one part runs into the next, where a line would cut it off.
+export function melt(ctx: Ctx, a: Pt, b: Pt) {
+  const far = 2000; // past the edge of any part
+  ctx.save();
+  ctx.translate(...a);
+  ctx.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = linear(ctx, 0, 0, Math.hypot(b[0] - a[0], b[1] - a[1]), 0, ['rgba(0,0,0,0)', '#000000']);
+  ctx.fillRect(0, -far, far, far * 2);
+  ctx.restore();
+}
+// Run paint() so that it only shows where nothing has been drawn yet: a shadow or a glow behind it all.
+export function behind(ctx: Ctx, paint: () => void) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-over';
   paint();
   ctx.restore();
 }
@@ -196,7 +312,7 @@ export function volume(
 }
 
 // Stroke the current path. For veins, creases and other line work.
-export function line(ctx: Ctx, color: string, width: number, alpha = 1) {
+export function line(ctx: Ctx, color: Paint, width: number, alpha = 1) {
   ctx.save();
   ctx.globalAlpha *= alpha;
   ctx.strokeStyle = color;
