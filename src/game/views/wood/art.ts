@@ -298,8 +298,9 @@ function drawFarTrees(c: Ctx) {
   const rand = seeded(202);
   for (let i = 0; i < 12; i++) {
     const x = rand() * FOREST_P,
-      r = 110 + rand() * 120;
-    repeat(FOREST_P, (dx) => glow(c, x + dx, 372 + rand() * 20, r, '#ffc98a', 0.3, 42));
+      r = 110 + rand() * 120,
+      y = 372 + rand() * 20;
+    repeat(FOREST_P, (dx) => glow(c, x + dx, y, r, '#ffc98a', 0.3, 42), x, r);
   }
 }
 
