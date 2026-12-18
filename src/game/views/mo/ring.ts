@@ -297,7 +297,7 @@ export class RingView {
     this.head = part(scene, 'myc-head')
       .setBlendMode(BlendModes.ADD)
       .setDepth(soil + 0.01);
-    this.mound = part(scene, 'dirt-mound').setDepth(soil + 0.02);
+    this.mound = part(scene, 'wood-mound').setDepth(soil + 0.02);
     this.spot = part(scene, 'toadlet-spot').setDepth(depth - 0.02);
     this.beam = part(scene, 'pollen-beam')
       .setBlendMode(BlendModes.ADD)

@@ -24,6 +24,9 @@ import { ViewPool, type PooledView } from './pool';
 
 export { bakeEnemies } from './enemies/art';
 
+// Whose soil it is that something pushes up: its mound and clods are parts called after it (see bakeSoil).
+export type Soil = 'dirt' | 'wood';
+
 const NOBODY: readonly Enemy[] = [];
 // what comes up with something arriving: soil, and a few specks of his poison
 const ARRIVAL_SOIL: Burst = {
@@ -210,12 +213,12 @@ class SnapperView implements EnemyView {
   private mark: GameObjects.Image;
   private flash: Flash;
 
-  constructor(scene: Scene, depth: number, markDepth: number) {
+  constructor(scene: Scene, depth: number, markDepth: number, soil: Soil) {
     this.stem = part(scene, 'snap-stem').setDepth(depth - 0.02);
     this.head = part(scene, 'snap-head').setDepth(depth - 0.01);
     this.face = part(scene, faceKey('snap', 'angry')).setDepth(depth - 0.01);
-    this.mound = part(scene, 'dirt-mound').setDepth(depth);
-    this.clods = [0, 1, 2].map(() => part(scene, 'dirt-clod').setDepth(depth + 0.01));
+    this.mound = part(scene, `${soil}-mound`).setDepth(depth);
+    this.clods = [0, 1, 2].map(() => part(scene, `${soil}-clod`).setDepth(depth + 0.01));
     this.mark = part(scene, 'warn-mark').setDepth(markDepth).setVisible(false);
     this.flash = new Flash([this.stem, this.head, this.face]);
   }
@@ -508,11 +511,12 @@ class ArrivalView implements PooledView {
     scene: Scene,
     depth: number,
     markDepth: number,
+    soil: Soil,
     private fx?: FxTarget,
   ) {
     this.mark = part(scene, 'warn-mark').setDepth(markDepth);
     this.spot = part(scene, 'toadlet-spot').setDepth(depth - 0.02);
-    this.mound = part(scene, 'dirt-mound').setDepth(depth - 0.01);
+    this.mound = part(scene, `${soil}-mound`).setDepth(depth - 0.01);
   }
   setVisible(visible: boolean) {
     this.mark.setVisible(visible);
@@ -584,10 +588,10 @@ export class EnemyViews {
   // a later wave's plants aren't there yet: an orange "!" stands where each one will come up
   private arrivals: ViewPool<Enemy, ArrivalView>;
 
-  constructor(scene: Scene, depth: number, markDepth: number, fx?: FxTarget, trail?: AcidTrail) {
+  constructor(scene: Scene, depth: number, markDepth: number, soil: Soil, fx?: FxTarget, trail?: AcidTrail) {
     this.arrivals = new ViewPool(
       () => 'arrival',
-      () => new ArrivalView(scene, depth, markDepth, fx),
+      () => new ArrivalView(scene, depth, markDepth, soil, fx),
     );
     this.pool = new ViewPool(
       (e) => e.kind,
@@ -600,7 +604,7 @@ export class EnemyViews {
           case 'peaPod':
             return new PeaPodView(scene, depth, markDepth);
           case 'snapper':
-            return new SnapperView(scene, depth, markDepth);
+            return new SnapperView(scene, depth, markDepth, soil);
           case 'capling':
             return new CaplingView(scene, depth);
           case 'burr':
