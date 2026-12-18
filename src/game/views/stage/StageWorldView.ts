@@ -8,6 +8,7 @@
 // ground, are moved with the camera each frame by how far away they are.
 import type { GameObjects, Scene } from 'phaser';
 import { GROUND, W } from '../../../config';
+import { clamp, lerp } from '../../../sim/math';
 import type { Enemy } from '../../../sim/stage/enemies/enemy';
 import type { Glade, Stage } from '../../../sim/stage/stage';
 import { INV, part, unit } from '../../art/bake';
@@ -35,6 +36,16 @@ export interface StripTheme {
   readonly depth: number;
   readonly tint?: 'hill' | 'land'; // which of the weather's tints it takes, if not the land's
 }
+// The boss, far off over the land: where on the screen he stands and how big he is, as the stage begins and
+// as its gate comes into view. He moves with the camera, like the rest of the landscape: a little faster than
+// the strip behind him and slower than the one in front, which always hides his foot (y). Placed by Pip's own
+// steps instead, he would follow Pip around as if stuck to the screen.
+export interface HorizonTheme {
+  readonly key: string;
+  readonly x: readonly [number, number];
+  readonly y: number;
+  readonly size: readonly [number, number];
+}
 // A prop that stands behind the fence. size: how big, if it is scaled at all.
 export interface PropTheme {
   readonly key: string;
@@ -43,7 +54,7 @@ export interface PropTheme {
 // What a stage's world is made of: the keys of its baked parts, and the weather along it.
 export interface StageTheme {
   readonly strips: readonly StripTheme[]; // far to near
-  readonly horizon: string; // the boss, far off
+  readonly horizon: HorizonTheme;
   // the nearest strip, sliding just slower than the ground; from: where it begins, if not at the start
   readonly fence: StripTheme & { readonly from?: number };
   readonly front: Omit<StripTheme, 'depth'>; // the blur in front of it all, sliding just faster
@@ -160,7 +171,7 @@ export class StageWorldView {
     const strip = (s: Omit<StripTheme, 'depth'>, at: number, from?: number) =>
       new Strip(scene, s.key, s.period, s.speed, s.y, at, from);
     this.strips = theme.strips.map((s) => strip(s, depth.back + s.depth));
-    this.horizon = part(scene, theme.horizon).setDepth(depth.back + 0.2);
+    this.horizon = part(scene, theme.horizon.key).setDepth(depth.back + 0.2);
     this.airLayer = scene.add.container(0, 0).setDepth(depth.back + 0.5);
     this.air = new Air(scene, this.airLayer, depth);
     this.fence = strip(theme.fence, depth.back + theme.fence.depth, theme.fence.from);
@@ -338,17 +349,18 @@ export class StageWorldView {
     if (this.blink < -0.14) this.blink = 2.5 + Math.random() * 3;
     this.weather.update(this.theme.mood(stage.progress), dt, this.theme.moodSpeed);
     this.retint();
-    const pan = (stage.progress - 0.5) * 0.6;
+    const near = clamp(camX / (stage.length - W), 0, 1), // how far along the stage the view is
+      pan = (near - 0.5) * 0.6;
 
     this.skyLayer.setX(camX);
     this.sky.sync(t, dt, this.weather, pan, 'happy', this.blink < 0);
     for (const s of this.strips) s.sync(camX);
-    // the boss, far off over the hills, comes closer as Pip walks the path
-    const near = stage.progress;
+    // the boss, far off over the land, comes closer as the stage goes by
+    const { key, x: across, y, size } = this.theme.horizon;
     this.horizon
-      .setPosition(camX + 800 - near * 90, 412 - near * 12)
-      .setScale(unit(this.theme.horizon) * (0.5 + near * 0.62))
-      .setRotation(Math.sin(t * 0.7) * 0.03);
+      .setPosition(camX + lerp(across[0], across[1], near), y)
+      .setScale(unit(key) * lerp(size[0], size[1], near))
+      .setRotation(Math.sin(t * 0.7) * 0.025);
     for (const p of this.props) {
       const x = p.x + camX * (1 - PROP_SPEED);
       p.image.setX(x).setVisible(x > camX - 200 && x < camX + W + 200);

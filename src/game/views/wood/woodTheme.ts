@@ -15,12 +15,14 @@ import { TILE } from '../world/turf';
 
 export const WOOD_THEME: StageTheme = {
   strips: [
-    { key: 'wood-far', period: FOREST_P, speed: 0.06, y: 0, depth: 0.1, tint: 'hill' },
+    { key: 'wood-far', period: FOREST_P, speed: 0.025, y: 0, depth: 0.1, tint: 'hill' },
     { key: 'wood-mid', period: FOREST_P, speed: 0.16, y: 0, depth: 0.3, tint: 'hill' },
-    { key: 'wood-near', period: NEAR_P, speed: 0.38, y: 0, depth: 0.4 },
+    { key: 'wood-near', period: NEAR_P, speed: 0.385, y: 0, depth: 0.4 },
     { key: 'wood-canopy', period: CANOPY_P, speed: 0.95, y: 0, depth: 0.75 },
   ],
-  horizon: 'wood-far-mo',
+  // Mo is glimpsed between the trees, and at the end his face looks out through the arch of his own gate: the
+  // middle row of trees leaves a clearing there for him (see drawMidTrees)
+  horizon: { key: 'wood-far-mo', x: [1010, 720], y: 436, size: [0.62, 1.26] },
   fence: { key: 'wood-brush', period: BRUSH_P, speed: 0.85, y: 0, depth: 0.7 },
   front: { key: 'wood-front', period: TILE, speed: 1.12, y: H + 6 },
   // two great trees, then a giant mushroom

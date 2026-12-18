@@ -217,6 +217,7 @@ function forest(
     ground: (x: number) => number;
     stops: Stops;
     branches?: number;
+    clearing?: readonly [number, number]; // from where to where no tree grows
   },
 ): Trunk[] {
   const rand = seeded(seed),
@@ -229,6 +230,7 @@ function forest(
       lean = (rand() - 0.5) * 34,
       foot = o.ground(x) + 10,
       tree: Trunk = { x, foot, top: -10, w, lean };
+    if (o.clearing && x + w > o.clearing[0] && x - w < o.clearing[1]) continue;
     trunks.push(tree);
     repeat(P, (dx) => {
       trunkPath(c, { ...tree, x: x + dx });
@@ -301,6 +303,9 @@ function drawFarTrees(c: Ctx) {
   }
 }
 
+// Where the middle strip is bare: the stretch that is behind Mo's gate when it comes into view, so that he
+// can be seen through it.
+const CLEARING = [44, 196] as const;
 function drawMidTrees(c: Ctx) {
   const ground = (x: number) => 408 - 12 * wave(x, FOREST_P, 4, 2) - 5 * wave(x, FOREST_P, 11, 1);
   forest(c, FOREST_P, 211, {
@@ -308,6 +313,7 @@ function drawMidTrees(c: Ctx) {
     width: [20, 38],
     leaves: 74,
     branches: 2,
+    clearing: CLEARING,
     ground,
     stops: [
       [0, '#272a68'],
@@ -321,6 +327,7 @@ function drawMidTrees(c: Ctx) {
     const x = ((i + rand()) / 11) * FOREST_P,
       h = 34 + rand() * 40,
       kind = i;
+    if (x + h > CLEARING[0] && x - h < CLEARING[1]) continue;
     repeat(FOREST_P, (dx) => glowShroom(c, x + dx, ground(x) + 8, h, kind, 0.62));
   }
 }
@@ -1063,30 +1070,30 @@ function drawWoodGate(c: Ctx) {
   behind(c, () => glow(c, 0, 2, 104, '#0b0a2a', 0.5, 9));
 }
 
-// Mo far away over the trees, still sulking: the same mushroom you will meet, hazy like everything that far, but his
-// own blue, and glowing.
+// Mo far away over the trees, still sulking: the same mushroom you will meet and his own blue, glowing, but
+// with no outlines, and the dusk laid over him, thicker toward the ground. (0, 0) is his foot, which the
+// trees hide.
+const FAR_MO = { w: 270, h: 290, up: 262 }; // his part's size, and how much of it is over his foot
 function drawFarMo(c: Ctx) {
   const k = 0.9, // a size down, and standing a little taller than he does close up, to read over the trees
     capH = 120,
-    faceH = capH - 50;
+    faceH = capH - 50,
+    dusk = '#8a70a8';
   c.save();
   c.scale(k, k);
   stalkPath(c, capH - 10);
   c.fillStyle = linear(c, -60, 0, 60, 0, [MO_PALETTE.stalk.hi, MO_PALETTE.stalk.lit, MO_PALETTE.stalk.low]);
   c.fill();
-  line(c, MO_PALETTE.ink, 3.6);
   c.translate(0, -faceH);
-  drawWholeFace(c, 'sulk');
+  drawWholeFace(c, 'sulk', -0.6); // watching Pip come
   c.translate(0, faceH - capH);
-  drawCap(c, MO_PALETTE.caps[0]);
+  drawCap(c, MO_PALETTE.caps[0], false);
   c.restore();
-  // the haze over all of him, and his glow behind him
   c.globalCompositeOperation = 'source-atop';
-  c.fillStyle = rgba('#7a6aa8', 0.34);
-  c.fillRect(-135, -262, 270, 270);
-  c.globalCompositeOperation = 'destination-over';
-  glow(c, 0, -120, 124, '#7feaff', 0.5, 100);
+  c.fillStyle = linear(c, 0, -170, 0, 0, [rgba(dusk, 0.3), rgba(dusk, 0.38), rgba(dusk, 0.8)]);
+  c.fillRect(-FAR_MO.w / 2, -FAR_MO.up, FAR_MO.w, FAR_MO.h);
   c.globalCompositeOperation = 'source-over';
+  behind(c, () => glow(c, 0, -120, 130, '#7feaff', 0.45, 110));
 }
 
 // The small mushroom that grows where a plant was cheered up, glowing and smiling; (0, 0) is where it stands.
@@ -1177,7 +1184,7 @@ export function bakeWood(scene: Scene) {
 
   // the landscape, far to near
   bake(scene, 'wood-far', FOREST_P, GROUND + 4, 0, 0, drawFarTrees, SOFT);
-  bake(scene, 'wood-far-mo', 270, 270, 135, 262, drawFarMo, SOFT);
+  bake(scene, 'wood-far-mo', FAR_MO.w, FAR_MO.h, FAR_MO.w / 2, FAR_MO.up, drawFarMo, 1.5);
   bake(scene, 'hollow-mist', 64, 170, 0, 170, drawHollowMist, SOFT);
   bake(scene, 'hollow-lights', NEAR_P, GROUND + 4, 0, 0, drawHollowLights, HAZY);
   bake(scene, 'wood-mid', FOREST_P, GROUND + 4, 0, 0, drawMidTrees, SOFT);

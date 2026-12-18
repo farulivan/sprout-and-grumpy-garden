@@ -37,6 +37,7 @@ import {
   type Span,
 } from '../../art/draw';
 import { drawFace } from '../../art/face';
+import { drawFarSunny, FAR_SUNNY } from '../sunny/art';
 import { drawFlower, drawLeafPlatform, drawStalk, FRONT_GRASS } from '../world/ground';
 import {
   drawFarHills,
@@ -660,35 +661,6 @@ export function bakeStageGround(
     );
 }
 
-// Sunny far away over the hills, still grumpy: pale and hazy like everything that far, but his own colours.
-function drawFarSunny(c: Ctx) {
-  const haze = (col: string) => mix(col, '#cfe4f3', 0.35);
-  c.beginPath();
-  c.moveTo(0, 0);
-  c.quadraticCurveTo(-6, -60, 2, -118);
-  line(c, haze('#3f8a3a'), 9);
-  leaf(c, -2, -40, 30, 11, Math.PI + 0.45);
-  c.fillStyle = haze('#5fbf4d');
-  c.fill();
-  leaf(c, 0, -62, 26, 10, -0.45);
-  c.fill();
-  const cx = 2,
-    cy = -150,
-    R = 34;
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * TAU;
-    leaf(c, cx + Math.cos(a) * R * 0.75, cy + Math.sin(a) * R * 0.75, 30, 11, a);
-    c.fillStyle = haze(i % 2 ? '#ffd23f' : '#ffb52e');
-    c.fill();
-  }
-  circle(c, cx, cy, R * 0.72);
-  c.fillStyle = radial(c, cx - 6, cy - 6, R, [haze('#a8743f'), haze('#6b3f1c')]);
-  c.fill();
-  c.globalAlpha = 0.75;
-  drawFace(c, cx, cy + 2, 0.9, 'angry');
-  c.globalAlpha = 1;
-}
-
 export function bakeStage(scene: Scene) {
   const sizes = layoutSizes(STAGES[SUNFLOWER.stage]);
   bakeStageGround(scene, 'stage', sizes.pits, GARDEN_GROUND);
@@ -732,7 +704,8 @@ export function bakeStage(scene: Scene) {
       drawHedge(c, 0, 0, 120 - i * 20, 40 - i * 6, seeded(80 + i), i ? '#ff9fc0' : '#ffffff'),
     );
   bake(scene, 'stage-sunflowers', 130, 160, 65, 152, drawSunflowers);
-  bake(scene, 'stage-far-sunny', 90, 200, 45, 196, drawFarSunny, SOFT);
+  const { w, h, up } = FAR_SUNNY;
+  bake(scene, 'stage-far-sunny', w, h, w / 2, up, drawFarSunny, 1.5);
   bake(
     scene,
     'stage-front-grass',
