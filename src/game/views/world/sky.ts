@@ -13,7 +13,7 @@ import { MOODS, type Mood, type Weather } from './weather';
 
 // Background layers are this much wider than the screen on each side, so they can slide (parallax).
 export const PAD = 48;
-const SUN = { x: 132, y: 92 };
+const SUN = { x: 132, y: 92 }; // where the sun hangs, unless a Sky is told otherwise
 
 const SKIES: Record<Mood, Stops> = {
   calm: [
@@ -311,6 +311,7 @@ export class Sky {
   constructor(
     scene: Scene,
     private layer: GameObjects.Container,
+    private sun = SUN,
   ) {
     const sky = (mood: Mood) => part(scene, `sky-${mood}`, -PAD, 0).setScale((W + PAD * 2) / 8, 1);
     this.skies = Object.fromEntries(MOODS.map((mood) => [mood, sky(mood)])) as Record<
@@ -323,13 +324,14 @@ export class Sky {
     );
     this.raysUnit = unit('sun-rays');
     this.rainbow = part(scene, 'rainbow', 430, 500).setAlpha(0);
+    const { x: sunX, y: sunY } = sun;
     // its light is screened over the sky: added to it, the blue would turn cyan
-    this.glow = part(scene, 'sun-glow', SUN.x, SUN.y).setBlendMode(BlendModes.SCREEN);
+    this.glow = part(scene, 'sun-glow', sunX, sunY).setBlendMode(BlendModes.SCREEN);
     this.glowUnit = unit('sun-glow');
-    this.rays = part(scene, 'sun-rays', SUN.x, SUN.y).setBlendMode(BlendModes.SCREEN);
-    this.rays2 = part(scene, 'sun-rays', SUN.x, SUN.y).setBlendMode(BlendModes.SCREEN);
-    this.disc = part(scene, 'sun-disc', SUN.x, SUN.y);
-    this.face = part(scene, faceKey('sun', 'happy'), SUN.x, SUN.y + 3);
+    this.rays = part(scene, 'sun-rays', sunX, sunY).setBlendMode(BlendModes.SCREEN);
+    this.rays2 = part(scene, 'sun-rays', sunX, sunY).setBlendMode(BlendModes.SCREEN);
+    this.disc = part(scene, 'sun-disc', sunX, sunY);
+    this.face = part(scene, faceKey('sun', 'happy'), sunX, sunY + 3);
     this.clouds = CLOUDS.map(([shape, x, y, size, speed, alpha]) => ({
       image: part(scene, `cloud-${shape}`, x, y).setScale(INV * size),
       x,
@@ -401,7 +403,7 @@ export class Sky {
     if (this.moon) {
       // it has no sun to answer to, and only the storm clouds to duck behind
       this.moon
-        .setPosition(SUN.x + 36 + pan * 15, SUN.y + 34 - look.moon * 26 - look.ceiling * 64)
+        .setPosition(this.sun.x + 36 + pan * 15, this.sun.y + 34 - look.moon * 26 - look.ceiling * 64)
         .setAlpha(0.4 + 0.6 * Math.min(1, look.moon));
       this.syncCeiling(t, look, pan);
       return;
@@ -414,8 +416,8 @@ export class Sky {
         .setAlpha(0.75),
     );
 
-    const sx = SUN.x + pan * 15,
-      sy = SUN.y - look.ceiling * 64 + rise, // it ducks behind the storm clouds
+    const sx = this.sun.x + pan * 15,
+      sy = this.sun.y - look.ceiling * 64 + rise, // it ducks behind the storm clouds
       sun = look.sun,
       pulse = 1 + Math.sin(t * 1.3) * 0.03;
     const shining = sun > 0.08; // behind the storm clouds there is nothing left to draw

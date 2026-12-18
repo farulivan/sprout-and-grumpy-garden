@@ -11,8 +11,8 @@ running in headless Chrome (see "About the numbers").
 ## Suggested order
 
 1. ~~One chapter profile (#17), then a second chapter: a harder stage and a new boss.~~ Done.
-2. The quick fixes (#18, #20, #25) and a browser smoke test (#15). They are small and safe, and none of them
-   changes how the game plays.
+2. The quick fixes (#18, #20) and a browser smoke test (#15). They are small and safe, and none of them changes
+   how the game plays.
 3. Sound (#13), the biggest gap left against the look of the game.
 4. The phone layout (#14), which the stage makes more pressing.
 5. Progress that lasts (#22), then the link preview and player data (#24).
@@ -52,14 +52,6 @@ the pause card and half hidden by its leaves and badge, because the HUD scene is
 
 **Fix:** hide the message (the toast's text and plate in `src/game/scenes/HudScene.ts`) while the game is
 paused.
-
-### #25 The golden-seed slots sit on the sun
-
-On a stage, the three empty seed slots under the hearts are drawn over the sun's forehead, where they look
-like bunny ears.
-
-**Fix:** move the sun on a stage, or put the slots on a small plate of their own, as the toasts have
-(`src/game/scenes/HudScene.ts`).
 
 ## Checks
 
@@ -277,6 +269,8 @@ that.
   two buttons, all drawn as icons. A thumb can slide between them, and between Shoot and Jump it presses
   both. No auto-fire and no aim button any more.
 - Part of #15: GitHub Actions runs `pnpm check` and `pnpm build` on every pull request (PR #18).
+- #25, the golden-seed slots that sat on the sun's forehead like bunny ears: on a stage the sun hangs farther
+  in, clear of them.
 
 ## About the numbers
 

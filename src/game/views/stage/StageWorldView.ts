@@ -81,6 +81,8 @@ export interface StageTheme {
 const MARGIN = 80; // how far past the edges of the view things are still shown
 const PROP_SPEED = 0.72; // how fast the props behind the fence slide, against the ground
 export const PROP_Y = GROUND - 8; // where their feet are: just behind the turf
+// The sun hangs farther in than it does over the arena, clear of the golden seeds under the hearts.
+const SUN = { x: 262, y: 112 };
 
 // A strip of landscape that repeats, sliding at `speed` times the camera's pace (0 = stays put, 1 = moves
 // with the ground). One with a `from` begins there instead of going on forever to the left.
@@ -165,7 +167,7 @@ export class StageWorldView {
     this.scene = scene;
     this.depth = depth;
     this.skyLayer = scene.add.container(0, 0).setDepth(depth.back);
-    this.sky = new Sky(scene, this.skyLayer);
+    this.sky = new Sky(scene, this.skyLayer, SUN);
     if (theme.moon) this.sky.nightSky(scene);
     this.weather.snap(theme.mood(0));
     const strip = (s: Omit<StripTheme, 'depth'>, at: number, from?: number) =>
