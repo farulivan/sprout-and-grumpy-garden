@@ -90,7 +90,8 @@ const CAP_SPOTS = [
   [-52, 22, 7, 4, -0.1],
 ] as const;
 
-export function drawCap(c: Ctx, p: CapColors) {
+// outlined: false for far away, where nothing has an outline (README "How it looks").
+export function drawCap(c: Ctx, p: CapColors, outlined = true) {
   capPath(c);
   c.fillStyle = radial(c, -6, -8, 124, [p.hi, p.lit, p.mid, p.low], -40, -46);
   c.fill();
@@ -130,6 +131,7 @@ export function drawCap(c: Ctx, p: CapColors) {
       line(c, '#ffffff', 3.2, 0.5);
     },
   );
+  if (!outlined) return;
   capPath(c);
   line(c, INK, 3.8);
 }

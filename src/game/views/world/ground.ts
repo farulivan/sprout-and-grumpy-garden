@@ -16,21 +16,18 @@ import {
   leaf,
   line,
   linear,
-  radial,
+  melt,
   seeded,
   type Ctx,
 } from '../../art/draw';
+import { drawFoot, drawFrontGrass, drawGround, GROUND_BOTTOM, GROUND_TOP, ROOTS } from './turf';
 import type { Weather } from './weather';
 
-const GROUND_TOP = GROUND - 30; // the tallest baked blade stays below this
+export const FRONT_GRASS = ['#12512f', '#1b6a3e', '#2f8f52', '#48a868'] as const;
 const TUFT_KINDS = 3,
   FLOWER_KINDS = 5;
 const FRONT_PAD = 44;
-// The ground is a little wider than the screen, so a screen shake never shows its edge.
-const EDGE = 24,
-  GX0 = -EDGE,
-  GX1 = W + EDGE,
-  GW = W + EDGE * 2;
+const EDGE = 24; // the ground is this much wider than the screen on each side, so a screen shake never shows its end
 
 const TUFTS = Array.from({ length: 26 }, (_, i) => ({
   x: 14 + i * 37 + ((i * 53) % 19),
@@ -44,116 +41,6 @@ const FLOWERS = Array.from({ length: 40 }, (_, i) => ({
   late: i % 4 !== 0, // most of them only sprout once the garden blooms
   due: 0.35 + (i / 40) * 0.5, // how far the bloom must have come before this one does: they pop up in turn
 }));
-
-const capTop = (x: number) => GROUND - 5 + Math.sin(x * 0.045) * 1.6 + Math.sin(x * 0.13 + 1) * 1.1;
-
-function drawSoil(c: Ctx, rand: () => number) {
-  c.fillStyle = linear(c, 0, GROUND, 0, H, ['#b5733f', '#8f5632', '#663b23']);
-  c.fillRect(GX0, GROUND + 2, GW, H + EDGE - GROUND);
-  // layers in the earth
-  for (let i = 0; i < 4; i++) {
-    c.beginPath();
-    for (let x = GX0; x <= GX1; x += 12)
-      c.lineTo(x, GROUND + 30 + i * 11 + Math.sin(x * 0.021 + i * 1.7) * 4);
-    line(c, '#472814', 2 + (i % 2), 0.2);
-  }
-  for (let i = 0; i < 300; i++) {
-    ellipse(
-      c,
-      GX0 + rand() * GW,
-      GROUND + 14 + rand() * 58,
-      1 + rand() * 2.4,
-      0.7 + rand() * 1.1,
-      rand() * 3,
-    );
-    c.fillStyle = i % 2 ? 'rgba(222,165,108,0.45)' : 'rgba(72,40,20,0.4)';
-    c.fill();
-  }
-  // pebbles
-  for (let i = 0; i < 19; i++) {
-    const x = GX0 + 10 + i * 53 + rand() * 30,
-      y = GROUND + 28 + rand() * 36,
-      rx = 5 + rand() * 7,
-      ry = rx * (0.55 + rand() * 0.2);
-    glow(c, x + 1, y + ry * 0.9, rx * 1.3, '#2b1608', 0.4, ry * 0.7);
-    ellipse(c, x, y, rx, ry, (rand() - 0.5) * 0.5);
-    c.fillStyle = radial(c, x, y, rx * 1.3, ['#e6d8c4', '#a8937d', '#7d6855'], x - rx * 0.4, y - ry * 0.5);
-    c.fill();
-  }
-  // roots dangling from the turf
-  for (let i = 0; i < 15; i++) {
-    const x = GX0 + 20 + i * 68 + rand() * 40,
-      len = 12 + rand() * 20,
-      sway = (rand() - 0.5) * 12;
-    c.beginPath();
-    c.moveTo(x, GROUND + 12);
-    c.quadraticCurveTo(x + sway, GROUND + 12 + len * 0.6, x + sway * 0.4, GROUND + 12 + len);
-    c.moveTo(x + sway * 0.5, GROUND + 12 + len * 0.5);
-    c.lineTo(x + sway * 0.5 + 5, GROUND + 12 + len * 0.8);
-    line(c, '#ecd3a6', 1.5, 0.55);
-  }
-  // the turf's shadow on the soil
-  c.fillStyle = linear(c, 0, GROUND + 8, 0, GROUND + 36, ['rgba(52,26,10,0.55)', 'rgba(52,26,10,0)']);
-  c.fillRect(GX0, GROUND + 8, GW, 28);
-  // and the screen's bottom edge falls into shade
-  c.fillStyle = linear(c, 0, H - 26, 0, H, ['rgba(40,20,10,0)', 'rgba(40,20,10,0.35)']);
-  c.fillRect(GX0, H - 26, GW, 26);
-}
-
-function drawTurf(c: Ctx, rand: () => number) {
-  const greens = ['#58b947', '#6fcd4c', '#48a640', '#8ade5c'];
-  // blades standing behind the edge of the turf
-  for (let x = GX0; x < GX1; x += 3 + rand() * 3) {
-    blade(c, x, capTop(x) + 4, 5 + rand() * 12, 3.4, (rand() - 0.5) * 7);
-    c.fillStyle = greens[Math.floor(rand() * greens.length)];
-    c.fill();
-  }
-  // the turf itself, hanging over the soil in scallops
-  const edge: [number, number, number][] = []; // [x, y, depth] of each scallop
-  for (let x = GX1 + 10; x > GX0 - 10;) {
-    const w = 16 + rand() * 20;
-    edge.push([x - w, GROUND + 9 + rand() * 2, 5 + rand() * 7]);
-    x -= w;
-  }
-  const scallops = () => {
-    let from = GX1 + 10;
-    for (const [x, y, d] of edge) {
-      c.quadraticCurveTo((from + x) / 2, y + d * 2, x, y);
-      from = x;
-    }
-  };
-  const turf = () => {
-    c.beginPath();
-    c.moveTo(GX0 - 10, capTop(GX0 - 10));
-    for (let x = GX0 - 10; x <= GX1 + 10; x += 6) c.lineTo(x, capTop(x));
-    c.lineTo(GX1 + 10, GROUND + 10);
-    scallops();
-    c.closePath();
-  };
-  turf();
-  c.fillStyle = linear(c, 0, GROUND - 6, 0, GROUND + 22, ['#a6ec6c', '#74d04e', '#4dae3d']);
-  c.fill();
-  inside(c, turf, () => {
-    c.lineWidth = 1.3;
-    for (let i = 0; i < 560; i++) {
-      const x = GX0 + rand() * GW,
-        y = capTop(x) + 3 + rand() * 16,
-        h = 2.5 + rand() * 4;
-      c.strokeStyle = i % 3 ? 'rgba(200,246,142,0.7)' : 'rgba(52,140,54,0.55)';
-      c.beginPath();
-      c.moveTo(x, y);
-      c.lineTo(x + (rand() - 0.5) * 3, y - h);
-      c.stroke();
-    }
-  });
-  c.beginPath();
-  c.moveTo(GX1 + 10, GROUND + 10);
-  scallops();
-  line(c, '#2a8038', 2.6);
-  c.beginPath();
-  for (let x = GX0 - 10; x <= GX1 + 10; x += 6) c.lineTo(x, capTop(x) + 1);
-  line(c, '#e0fba2', 2, 0.9);
-}
 
 // A clump of grass rooted at (0, 0).
 export function drawTuft(c: Ctx, rand: () => number) {
@@ -169,6 +56,7 @@ export function drawTuft(c: Ctx, rand: () => number) {
     ]);
     c.fill();
   }
+  melt(c, [0, -4], [0, 1]); // it grows out of the turf, so it has no edge there
 }
 
 // A flower on its stem, rooted at (0, 0). Returns nothing; kind picks the bloom.
@@ -337,14 +225,18 @@ export function drawStalk(c: Ctx, drop: number, lean: number) {
   c.bezierCurveTo(-20, 18, -22, 34, -12, 33);
   c.bezierCurveTo(-6, 32, -8, 25, -12, 27);
   line(c, '#3f9d3a', 1.8);
+  // its foot, in the grass
+  c.save();
+  c.translate(lean, drop);
+  drawFoot(c, 0, 22, seeded(44));
+  melt(c, [0, -1], [0, 5]);
+  c.restore();
 }
 
 export function bakeGround(scene: Scene) {
-  bake(scene, 'bg-ground', GW, H + EDGE - GROUND_TOP, EDGE, -GROUND_TOP, (c) => {
-    const rand = seeded(3);
-    drawSoil(c, rand);
-    drawTurf(c, rand);
-  });
+  bake(scene, 'bg-ground', W + EDGE * 2, GROUND_BOTTOM - GROUND_TOP, EDGE, -GROUND_TOP, (c) =>
+    drawGround(c, { x0: -EDGE, x1: W + EDGE }, seeded(3)),
+  );
   for (let i = 0; i < TUFT_KINDS; i++)
     bake(scene, `tuft-${i}`, 44, 34, 22, 31, (c) => drawTuft(c, seeded(60 + i)));
   for (let i = 0; i < FLOWER_KINDS; i++)
@@ -366,29 +258,14 @@ export function bakeGround(scene: Scene) {
     84,
     FRONT_PAD,
     84,
-    (c) => {
-      const rand = seeded(90);
-      for (let x = -FRONT_PAD; x < W + FRONT_PAD; x += 4 + rand() * 5) {
-        const corner = Math.pow(Math.abs(x - W / 2) / (W / 2), 2.4),
-          h = 14 + corner * 40 + rand() * 16;
-        blade(c, x, 4, h, 7 + rand() * 4, (rand() - 0.5) * 16);
-        c.fillStyle = linear(c, 0, 0, 0, -h, [
-          mix('#12512f', '#1b6a3e', rand()),
-          mix('#2a8850', '#44a765', rand()),
-        ]);
-        c.fill();
-      }
-      for (const [x, rot, len] of [
-        [-14, -1.2, 62],
-        [22, -0.75, 46],
-        [W - 16, -1.95, 58],
-        [W + 20, -2.3, 66],
-      ] as const) {
-        leaf(c, x, 6, len, len * 0.24, rot, 0.5);
-        c.fillStyle = linear(c, x, 0, x, -len, ['#14562f', '#2f8f52']);
-        c.fill();
-      }
-    },
+    (c) =>
+      drawFrontGrass(
+        c,
+        { x0: -FRONT_PAD, x1: W + FRONT_PAD },
+        seeded(90),
+        FRONT_GRASS,
+        (x) => Math.pow(Math.abs(x - W / 2) / (W / 2), 2.4) * 26,
+      ),
     SOFT,
   );
   // a leafy branch hanging into the top right corner; (0, 0) is that corner
@@ -441,14 +318,12 @@ export class Ground {
       part(scene, 'platform-shadow', p.x + p.w / 2, GROUND + 4).setDepth(depth.ground),
     );
     this.tufts = TUFTS.map(({ x, kind, size }) =>
-      part(scene, `tuft-${kind}`, x, GROUND - 2)
+      part(scene, `tuft-${kind}`, x, ROOTS)
         .setScale(INV * size)
         .setDepth(depth.ground),
     );
     this.flowers = FLOWERS.map(({ x, kind, late }) =>
-      part(scene, `flower-${kind}`, x, GROUND - 1)
-        .setDepth(depth.ground)
-        .setVisible(!late),
+      part(scene, `flower-${kind}`, x, ROOTS).setDepth(depth.ground).setVisible(!late),
     );
     this.grown = FLOWERS.map(({ late }) => (late ? 0 : 1));
     this.stalks = platforms.map((p, i) =>

@@ -25,6 +25,10 @@ const PAGE = 2048; // width and height of an atlas page, in texture pixels (ever
 const SOLO = 512; // a part with a side longer than this many texture pixels gets a texture of its own
 const GUTTER = 2; // empty pixels around each part on a page, so neighbours never bleed into each other
 
+// The sharpest a part with a side this long can be baked and still share an atlas page: RES, unless it is too
+// long.
+export const sharpest = (side: number) => Math.min(RES, (SOLO - 1) / side);
+
 type Draw = (ctx: CanvasRenderingContext2D) => void;
 interface Baked {
   texture: string;

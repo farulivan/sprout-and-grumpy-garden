@@ -4,7 +4,7 @@ import type { Scene } from 'phaser';
 import { GROUND, TAU } from '../../../config';
 import { VineSweep } from '../../../sim/hazards';
 import { bake, SOFT } from '../../art/bake';
-import { EARTH_LINE, LEAF_LINE } from '../../art/color';
+import { LEAF_LINE } from '../../art/color';
 import {
   blob,
   circle,
@@ -19,9 +19,9 @@ import {
   roundRect,
   seeded,
   volume,
-  type Ctx,
 } from '../../art/draw';
 import { drawFace } from '../../art/face';
+import { drawMound, GARDEN_SOIL, type SoilLook } from '../world/turf';
 
 // The vine is drawn longer than the part of it that hurts: a tail trails behind, ending in a round tip.
 const VINE = new VineSweep(),
@@ -30,28 +30,14 @@ const VINE = new VineSweep(),
 export const VINE_LEN = VINE.w + VINE_TAIL + VINE_HALF,
   VINE_POINTS = Math.round(VINE_LEN / 10) + 1; // the points its ribbon bends at
 
-// A heap of pushed-up earth with its base on y = 0.
-function drawMound(c: Ctx, w: number, h: number, rand01: () => number) {
-  const shape = () => {
-    c.beginPath();
-    c.moveTo(-w / 2, 3);
-    c.bezierCurveTo(-w * 0.4, -h * 0.9, -w * 0.12, -h, 0, -h);
-    c.bezierCurveTo(w * 0.16, -h, w * 0.4, -h * 0.8, w / 2, 3);
-    c.closePath();
-  };
-  volume(c, shape, 0, -h * 0.4, w / 2, h * 0.7, {
-    fill: linear(c, 0, -h, 0, 3, ['#c48a56', '#8a5530']),
-    stroke: EARTH_LINE,
-    width: 3,
-    light: 0.3,
-    dark: 0.3,
-  });
-  inside(c, shape, () => {
-    for (let i = 0; i < 6; i++) {
-      ellipse(c, (rand01() - 0.5) * w * 0.7, -rand01() * h * 0.7, 2 + rand01() * 3, 1.5 + rand01() * 2);
-      c.fillStyle = i % 2 ? 'rgba(74,42,20,0.45)' : 'rgba(232,180,128,0.6)';
-      c.fill();
-    }
+// A place's own soil, pushed up: '<name>-mound' and '<name>-clod'.
+export function bakeSoil(scene: Scene, name: string, soil: SoilLook) {
+  bake(scene, `${name}-mound`, 104, 40, 52, 32, (c) => drawMound(c, 92, 26, seeded(51), soil));
+  bake(scene, `${name}-clod`, 14, 14, 7, 7, (c) => {
+    blob(c, 0, 0, 4.4, seeded(52), 7, 0.3);
+    c.fillStyle = radial(c, 0, 0, 5, soil.fill, -1.5, -1.5);
+    c.fill();
+    line(c, soil.pen, 1.4);
   });
 }
 
@@ -70,13 +56,7 @@ export function bakeHazards(scene: Scene) {
     c.textBaseline = 'middle';
     c.fillText('!', 0, 1);
   });
-  bake(scene, 'dirt-mound', 104, 40, 52, 32, (c) => drawMound(c, 92, 26, seeded(51)));
-  bake(scene, 'dirt-clod', 14, 14, 7, 7, (c) => {
-    blob(c, 0, 0, 4.4, seeded(52), 7, 0.3);
-    c.fillStyle = radial(c, 0, 0, 5, ['#c48a56', '#7a4a28'], -1.5, -1.5);
-    c.fill();
-    line(c, EARTH_LINE, 1.4);
-  });
+  bakeSoil(scene, 'dirt', GARDEN_SOIL);
 
   // ---- vine ----
   // Its body laid out straight, head end on the left, round tip of the tail on the right. VineView
@@ -193,7 +173,7 @@ export function bakeHazards(scene: Scene) {
       line(c, LEAF_LINE, 2);
     }
   });
-  bake(scene, 'root-mound', 84, 28, 42, 21, (c) => drawMound(c, 72, 14, seeded(53)));
+  bake(scene, 'root-mound', 84, 28, 42, 21, (c) => drawMound(c, 72, 14, seeded(53), GARDEN_SOIL));
   bake(scene, 'root-crack', 78, 18, 39, 9, (c) => {
     c.beginPath();
     c.moveTo(-34, 1);

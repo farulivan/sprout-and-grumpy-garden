@@ -3,8 +3,10 @@
 import type { Scene } from 'phaser';
 import { TAU } from '../../../config';
 import { bake, HAZY } from '../../art/bake';
-import { EARTH_LINE, LEAF_LINE, mix, rgba } from '../../art/color';
+import { LEAF_LINE, mix, rgba } from '../../art/color';
 import {
+  behind,
+  brush,
   circle,
   type Ctx,
   ellipse,
@@ -17,9 +19,11 @@ import {
   radial,
   roundRect,
   seeded,
+  taper,
   volume,
 } from '../../art/draw';
-import { bakeSunnyFaces } from './face';
+import { drawFoot, drawMound, GARDEN_SOIL } from '../world/turf';
+import { bakeSunnyFaces, drawWholeFace } from './face';
 
 export const HEAD_R = 58; // matches the simulation's weak-spot circle
 const FRONT_LEN = 62, // how long a petal is in the front ring, and in the back one
@@ -42,7 +46,15 @@ export const PETAL_KEYS = {
   back: PETAL_SETS.map((_, i) => `sunny-petal-back-${i}`),
 };
 
-function drawPetal(c: Ctx, len: number, wid: number, set: (typeof PETAL_SETS)[number], back: boolean) {
+// outlined: false for far away, where nothing has an outline (README "How it looks").
+function drawPetal(
+  c: Ctx,
+  len: number,
+  wid: number,
+  set: (typeof PETAL_SETS)[number],
+  back: boolean,
+  outlined = true,
+) {
   const tone = (color: string) => (back ? mix(color, set.edge, 0.3) : color);
   const shape = () => leaf(c, 0, 0, len, wid, 0, 0.5, 0.72);
   shape();
@@ -60,11 +72,12 @@ function drawPetal(c: Ctx, len: number, wid: number, set: (typeof PETAL_SETS)[nu
     c.quadraticCurveTo(len * 0.5, 1.5, len * 0.9, 0);
     line(c, set.edge, 1.7, 0.4);
   });
+  if (!outlined) return;
   shape();
   line(c, set.edge, 3);
 }
 
-function drawDisc(c: Ctx) {
+function drawDisc(c: Ctx, outlined = true) {
   const rand = seeded(12);
   circle(c, 0, 0, HEAD_R);
   c.fillStyle = '#5f3718';
@@ -98,12 +111,13 @@ function drawDisc(c: Ctx) {
   c.beginPath();
   c.arc(0, 0, HEAD_R - 3.5, Math.PI * 1.02, Math.PI * 1.55);
   line(c, '#f2c088', 2.6, 0.6);
+  if (!outlined) return;
   circle(c, 0, 0, HEAD_R);
   line(c, '#3a2010', 4);
 }
 
 // A stem leaf pointing right from where it joins the stem at (0, 0).
-function drawLeaf(c: Ctx) {
+function drawLeaf(c: Ctx, outlined = true) {
   const shape = () => leaf(c, 0, 0, 84, 25, 0, 0.42, 0.86);
   shape();
   c.fillStyle = linear(c, 0, 0, 84, 0, ['#3d9c3b', '#6ccd50', '#aaec7a']);
@@ -126,27 +140,63 @@ function drawLeaf(c: Ctx) {
       line(c, '#d2f59a', 1.4, 0.6);
     }
   });
+  if (!outlined) return;
   shape();
   line(c, LEAF_LINE, 3.2);
 }
 
+// Sunny far away over the hills, in his first mood: the same flower Pip will meet, with no outlines, and the
+// air between them laid over him, thicker toward the ground. (0, 0) is the foot of his stem, which the hills
+// hide.
+export const FAR_SUNNY = { w: 200, h: 290, up: 280 }; // his part's size, and how much of it is over his foot
+export function drawFarSunny(c: Ctx) {
+  const size = 0.62, // his head, against its size in the fight
+    up = -176, // ...and how high he holds it
+    air = '#cfe6f6',
+    set = PETAL_SETS[0];
+  brush(c, [0, 10], [-15, up * 0.45], [0, up + 10], taper(18, 12));
+  c.fillStyle = linear(c, -10, 0, 8, 0, ['#a5e878', '#57b847', '#3f9a3c']);
+  c.fill();
+  for (const [side, y] of [
+    [-1, up * 0.34],
+    [1, up * 0.5],
+  ]) {
+    c.save();
+    c.translate(-7, y);
+    c.scale(side * 0.52, 0.52);
+    c.rotate(-0.55);
+    drawLeaf(c, false);
+    c.restore();
+  }
+  c.save();
+  c.translate(0, up);
+  c.scale(size, size);
+  for (const back of [true, false])
+    for (let i = 0; i < 16; i++) {
+      c.save();
+      c.rotate(((i + (back ? 0.5 : 0)) / 16) * TAU);
+      c.translate(HEAD_R - 14, 0);
+      drawPetal(c, back ? BACK_LEN : FRONT_LEN, back ? 17.5 : 16.5, set, back, false);
+      c.restore();
+    }
+  drawDisc(c, false);
+  drawWholeFace(c, 'grumpy1', -0.7); // watching Pip come along the path
+  c.restore();
+  c.globalCompositeOperation = 'source-atop';
+  c.fillStyle = linear(c, 0, up - 70, 0, 0, [rgba(air, 0.26), rgba(air, 0.34), rgba(air, 0.78)]);
+  c.fillRect(-100, -280, 200, 290);
+  // the morning behind his head
+  c.globalCompositeOperation = 'destination-over';
+  glow(c, 0, up, 98, '#fff8d8', 0.6);
+  c.globalCompositeOperation = 'source-over';
+}
+
+// The heap of earth he grows from, with the grass coming up round it. It hides the end of his stem.
 function drawSoil(c: Ctx) {
   const rand = seeded(14);
-  glow(c, 0, 9, 62, '#2a1608', 0.4, 9);
-  volume(c, () => ellipse(c, 0, 0, 50, 13), 0, 0, 50, 13, {
-    fill: linear(c, 0, -13, 0, 13, ['#b87a48', '#8a5530']),
-    stroke: EARTH_LINE,
-    width: 3,
-    light: 0.3,
-    dark: 0.3,
-  });
-  for (let i = 0; i < 9; i++) {
-    const x = -38 + rand() * 76,
-      y = -5 + rand() * 9;
-    ellipse(c, x, y, 3 + rand() * 3, 2 + rand() * 1.5);
-    c.fillStyle = i % 2 ? 'rgba(74,42,20,0.5)' : 'rgba(226,170,116,0.6)';
-    c.fill();
-  }
+  drawMound(c, 116, 19, rand, GARDEN_SOIL);
+  for (const x of [-46, 45]) drawFoot(c, x, 24, rand);
+  behind(c, () => glow(c, 0, 5, 64, '#2b1408', 0.4, 9));
 }
 
 export function bakeSunny(scene: Scene) {

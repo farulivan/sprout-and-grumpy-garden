@@ -4,6 +4,7 @@ import type { Scene } from 'phaser';
 import type { ChapterId } from '../../chapters';
 import type { Stage } from '../../sim/stage/stage';
 import { bakeLate } from '../art/bake';
+import type { Soil } from './EnemyViews';
 import { GARDEN_THEME } from './stage/gardenTheme';
 import { bakeWood } from './wood/art';
 import { WOOD_THEME } from './wood/woodTheme';
@@ -22,6 +23,7 @@ export interface ChapterViews {
   arena(scene: Scene, depth: WorldDepths): WorldView;
   // The light at the stage's gate: the stage fades out into it, and the boss's arena fades in from it.
   readonly gateLight: readonly [red: number, green: number, blue: number];
+  readonly soil: Soil; // what its ground is made of, where something pushes it up
   // What the boss's attacks leave behind them, if they leave anything.
   trail?(scene: Scene, depth: number, soilDepth: number): AcidTrail;
 }
@@ -39,6 +41,7 @@ export const CHAPTER_VIEWS: Record<ChapterId, ChapterViews> = {
     stageWorld: (scene, stage, depth) => new StageWorldView(scene, stage, depth, GARDEN_THEME),
     arena: gardenArena,
     gateLight: [255, 248, 225], // the warm light of Sunny's meadow
+    soil: 'dirt',
   },
   wood: {
     prepare: (scene) => bakeLate(scene, 'wood', () => bakeWood(scene)),
@@ -52,6 +55,7 @@ export const CHAPTER_VIEWS: Record<ChapterId, ChapterViews> = {
         mood: (fight) => (fight.boss.alive ? MO_MOODS[Math.min(fight.boss.phase, 3) - 1] : 'glow'),
       }),
     gateLight: [206, 220, 255], // moonlight, through the hollow
+    soil: 'wood',
     trail: (scene, depth, soilDepth) => new AcidTrail(scene, depth, soilDepth),
   },
 };

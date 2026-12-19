@@ -1,19 +1,22 @@
 // A stage's world, back to front: the sky (it stays put), the landscape sliding past slower the farther away
-// it is, the boss on the horizon growing as Pip nears him, what stands behind the fence (Pip's cottage, hedges
-// and trees on the Garden Path), the fence, then the ground with its pits, logs, brambles and leaf pads, the
-// sign and the gate, what grows where a grumpy plant was cheered up, and the blur in front. Which parts those
-// are is the stage's theme (see gardenTheme.ts); this file lays them out for any stage's layout.
+// it is, the boss on the horizon growing as Pip nears him, what stands behind the fence (Pip's cottage,
+// hedges, trees and sunflowers on the Garden Path), the fence, then the ground with its pits, logs, brambles
+// and leaf pads, the sign and the gate, what grows where a grumpy plant was cheered up, and the blur in
+// front. Which parts those are is the stage's theme (see gardenTheme.ts); this file lays them out for any
+// stage's layout.
 // Everything here is in world positions. Things that should seem to stay put, or to drift slower than the
 // ground, are moved with the camera each frame by how far away they are.
 import type { GameObjects, Scene } from 'phaser';
 import { GROUND, W } from '../../../config';
+import { clamp, lerp } from '../../../sim/math';
 import type { Enemy } from '../../../sim/stage/enemies/enemy';
 import type { Glade, Stage } from '../../../sim/stage/stage';
 import { INV, part, unit } from '../../art/bake';
 import { Air } from '../world/air';
 import { Sky } from '../world/sky';
 import { Weather, type Mood } from '../world/weather';
-import { GROUND_BOTTOM, GROUND_TOP } from './art';
+import { GROUND_BOTTOM, GROUND_TOP, ROOTS } from '../world/turf';
+import { stalkDrop } from './art';
 
 export interface StageDepths {
   back: number;
@@ -33,6 +36,16 @@ export interface StripTheme {
   readonly depth: number;
   readonly tint?: 'hill' | 'land'; // which of the weather's tints it takes, if not the land's
 }
+// The boss, far off over the land: where on the screen he stands and how big he is, as the stage begins and
+// as its gate comes into view. He moves with the camera, like the rest of the landscape: a little faster than
+// the strip behind him and slower than the one in front, which always hides his foot (y). Placed by Pip's own
+// steps instead, he would follow Pip around as if stuck to the screen.
+export interface HorizonTheme {
+  readonly key: string;
+  readonly x: readonly [number, number];
+  readonly y: number;
+  readonly size: readonly [number, number];
+}
 // A prop that stands behind the fence. size: how big, if it is scaled at all.
 export interface PropTheme {
   readonly key: string;
@@ -41,17 +54,18 @@ export interface PropTheme {
 // What a stage's world is made of: the keys of its baked parts, and the weather along it.
 export interface StageTheme {
   readonly strips: readonly StripTheme[]; // far to near
-  readonly horizon: string; // the boss, far off
-  readonly fence: StripTheme; // the nearest strip, sliding just slower than the ground
+  readonly horizon: HorizonTheme;
+  // the nearest strip, sliding just slower than the ground; from: where it begins, if not at the start
+  readonly fence: StripTheme & { readonly from?: number };
   readonly front: Omit<StripTheme, 'depth'>; // the blur in front of it all, sliding just faster
   readonly home?: PropTheme & { readonly x: number }; // what stands at the start, before the row of props
-  readonly prop: (i: number) => PropTheme; // the i-th in the row
-  // the strip that tiles along the ground, the end of a stretch of it, and a pit baked 100 wide
-  readonly ground: { readonly tile: string; readonly end: string; readonly pit: string };
+  readonly prop: (i: number, along: number) => PropTheme; // the i-th in the row; along: how far along (0 to 1)
+  // the strip that tiles along the ground, the end of a stretch of it, and a pit of this width
+  readonly ground: { readonly tile: string; readonly end: string; readonly pit: (w: number) => string };
   readonly dressing: (i: number) => string; // the i-th small thing strewn along the ground
   readonly log: string; // baked 70 wide and 30 high, and stretched to fit
   readonly trunk: string; // baked 70 wide and 200 high, and stretched to fit
-  readonly bramble: string; // a glade's wall, its foot in the middle, drawn rising from the ground
+  readonly bramble: readonly string[]; // the pieces of a glade's wall, each with (0, 0) at its foot's middle
   readonly thorns: string; // baked 72 wide, and stretched to fit
   readonly pad: (w: number) => string; // a leaf pad of this width
   readonly stalk: (drop: number) => string; // what holds up a pad, this far above the ground
@@ -66,9 +80,12 @@ export interface StageTheme {
 
 const MARGIN = 80; // how far past the edges of the view things are still shown
 const PROP_SPEED = 0.72; // how fast the props behind the fence slide, against the ground
+export const PROP_Y = GROUND - 8; // where their feet are: just behind the turf
+// The sun hangs farther in than it does over the arena, clear of the golden seeds under the hearts.
+const SUN = { x: 262, y: 112 };
 
 // A strip of landscape that repeats, sliding at `speed` times the camera's pace (0 = stays put, 1 = moves
-// with the ground).
+// with the ground). One with a `from` begins there instead of going on forever to the left.
 class Strip {
   readonly copies: GameObjects.Image[];
 
@@ -79,14 +96,20 @@ class Strip {
     private speed: number,
     y: number,
     depth: number,
+    private from = -Infinity,
   ) {
     const n = Math.ceil((W + MARGIN) / period) + 1;
     this.copies = Array.from({ length: n }, () => part(scene, key, 0, y).setDepth(depth));
   }
 
   sync(camX: number) {
-    const slide = (((camX * this.speed) % this.period) + this.period) % this.period;
-    this.copies.forEach((img, i) => img.setX(camX - slide + i * this.period));
+    const gone = camX * this.speed, // how far the strip has slid
+      start = this.from === -Infinity ? 0 : this.from,
+      first = Math.floor((gone - start) / this.period); // the copy at the left edge of the view
+    this.copies.forEach((img, i) => {
+      const at = start + (first + i) * this.period;
+      img.setX(camX + at - gone).setVisible(at >= this.from);
+    });
   }
 }
 
@@ -144,16 +167,16 @@ export class StageWorldView {
     this.scene = scene;
     this.depth = depth;
     this.skyLayer = scene.add.container(0, 0).setDepth(depth.back);
-    this.sky = new Sky(scene, this.skyLayer);
+    this.sky = new Sky(scene, this.skyLayer, SUN);
     if (theme.moon) this.sky.nightSky(scene);
     this.weather.snap(theme.mood(0));
-    const strip = (s: Omit<StripTheme, 'depth'>, at: number) =>
-      new Strip(scene, s.key, s.period, s.speed, s.y, at);
+    const strip = (s: Omit<StripTheme, 'depth'>, at: number, from?: number) =>
+      new Strip(scene, s.key, s.period, s.speed, s.y, at, from);
     this.strips = theme.strips.map((s) => strip(s, depth.back + s.depth));
-    this.horizon = part(scene, theme.horizon).setDepth(depth.back + 0.2);
+    this.horizon = part(scene, theme.horizon.key).setDepth(depth.back + 0.2);
     this.airLayer = scene.add.container(0, 0).setDepth(depth.back + 0.5);
     this.air = new Air(scene, this.airLayer, depth);
-    this.fence = strip(theme.fence, depth.back + theme.fence.depth);
+    this.fence = strip(theme.fence, depth.back + theme.fence.depth, theme.fence.from);
     this.front = strip(theme.front, depth.front);
     this.caps = new Strewn([]);
     this.dressing = new Strewn([]);
@@ -175,11 +198,11 @@ export class StageWorldView {
     };
     if (theme.home) this.props.push({ x: theme.home.x, image: prop(theme.home) });
     for (let x = 300, i = 0; x < layerEnd + 200; x += 210 + ((i * 97) % 120), i++)
-      this.props.push({ x, image: prop(theme.prop(i)) });
-    for (const p of this.props) p.image.setY(GROUND - 12);
+      this.props.push({ x, image: prop(theme.prop(i, x / layerEnd)) });
+    for (const p of this.props) p.image.setY(PROP_Y);
 
     // the ground: one tiling strip per stretch, kept to the part in view; the ends of each stretch, and pits
-    const { tile, end, pit: pitKey } = theme.ground;
+    const { tile, end, pit } = theme.ground;
     const solids = stage.solids.filter((s) => s.y === GROUND);
     const caps: { x: number; w?: number; image: GameObjects.Image }[] = [];
     for (const s of solids) {
@@ -201,9 +224,8 @@ export class StageWorldView {
             .setDepth(depth.ground + 0.02),
         });
         const gap0 = solids[i - 1].x + solids[i - 1].w,
-          pit = part(scene, pitKey, gap0, 0).setDepth(depth.ground - 0.01);
-        pit.setScale((unit(pitKey) * (s.x - gap0)) / 100, unit(pitKey));
-        caps.push({ x: gap0, w: s.x - gap0, image: pit });
+          w = s.x - gap0;
+        caps.push({ x: gap0, w, image: part(scene, pit(w), gap0, 0).setDepth(depth.ground - 0.01) });
       }
       if (i < solids.length - 1)
         caps.push({
@@ -218,7 +240,7 @@ export class StageWorldView {
     for (const s of solids)
       for (let x = s.x + 30, i = 0; x < s.x + s.w - 30; x += 26 + ((i * 53) % 23), i++) {
         const key = theme.dressing(i),
-          image = part(scene, key, x, GROUND - 2).setDepth(depth.ground + 0.01);
+          image = part(scene, key, x, ROOTS).setDepth(depth.ground + 0.01);
         image.setScale(unit(key) * (0.7 + ((i * 11) % 6) * 0.07));
         dressing.push({ x, image });
       }
@@ -242,11 +264,13 @@ export class StageWorldView {
         .setScale((unit(theme.thorns) * t.w) / 72, unit(theme.thorns))
         .setDepth(depth.ground + 0.03);
     for (const p of stage.platforms) {
-      const drop = GROUND - p.y - 8;
-      part(scene, theme.padShadow, p.x + p.w / 2, GROUND + 4).setDepth(depth.ground + 0.04);
-      this.fixed.push(part(scene, theme.stalk(drop), p.x + p.w / 2, p.y + 8).setDepth(depth.platforms));
+      const mid = p.x + p.w / 2,
+        overPit = !solids.some((s) => mid > s.x && mid < s.x + s.w),
+        stalk = theme.stalk(stalkDrop(p, overPit));
+      if (!overPit) part(scene, theme.padShadow, mid, GROUND + 4).setDepth(depth.ground + 0.04);
+      this.fixed.push(part(scene, stalk, mid, p.y + 8).setDepth(depth.platforms));
       const image = part(scene, theme.pad(p.w)).setDepth(depth.platforms);
-      this.pads.push({ image, x: p.x + p.w / 2, y: p.y });
+      this.pads.push({ image, x: mid, y: p.y });
     }
     this.fixed.push(part(scene, theme.sign, stage.startX + 130, GROUND - 1).setDepth(depth.ground + 0.03));
     part(scene, theme.gate, stage.gateX, GROUND).setDepth(depth.ground + 0.03);
@@ -294,15 +318,17 @@ export class StageWorldView {
     this.known.clear();
     this.walls = stage.glades.map((glade, i) => ({
       glade,
-      images: (this.walls[i]?.images ?? this.makeWalls(glade)).map((image, side) =>
-        image.setX(side ? glade.x1 : glade.x0).setVisible(false),
+      images: (this.walls[i]?.images ?? this.makeWalls()).map((image, n) =>
+        image.setX(n < this.theme.bramble.length ? glade.x0 : glade.x1).setVisible(false),
       ),
     }));
   }
 
-  private makeWalls(glade: Glade) {
-    return [glade.x0, glade.x1].map((x) =>
-      part(this.scene, this.theme.bramble, x, GROUND + 4).setDepth(this.depth.platforms),
+  // Both of a glade's walls: the left one's pieces, then the right one's.
+  private makeWalls() {
+    const { bramble } = this.theme;
+    return [...bramble, ...bramble].map((key) =>
+      part(this.scene, key, 0, GROUND + 4).setDepth(this.depth.platforms),
     );
   }
 
@@ -315,8 +341,7 @@ export class StageWorldView {
           : glade.state === 'open'
             ? Math.max(0, 1 - glade.t / 0.45)
             : 0;
-      for (const image of images)
-        image.setVisible(up > 0).setScale(unit(this.theme.bramble), unit(this.theme.bramble) * up);
+      for (const image of images) image.setVisible(up > 0).setScale(INV, INV * up);
     }
   }
 
@@ -326,17 +351,18 @@ export class StageWorldView {
     if (this.blink < -0.14) this.blink = 2.5 + Math.random() * 3;
     this.weather.update(this.theme.mood(stage.progress), dt, this.theme.moodSpeed);
     this.retint();
-    const pan = (stage.progress - 0.5) * 0.6;
+    const near = clamp(camX / (stage.length - W), 0, 1), // how far along the stage the view is
+      pan = (near - 0.5) * 0.6;
 
     this.skyLayer.setX(camX);
     this.sky.sync(t, dt, this.weather, pan, 'happy', this.blink < 0);
     for (const s of this.strips) s.sync(camX);
-    // the boss, far off over the hills, comes closer as Pip walks the path
-    const near = stage.progress;
+    // the boss, far off over the land, comes closer as the stage goes by
+    const { key, x: across, y, size } = this.theme.horizon;
     this.horizon
-      .setPosition(camX + 800 - near * 90, 412 - near * 12)
-      .setScale(unit(this.theme.horizon) * (0.5 + near * 0.62))
-      .setRotation(Math.sin(t * 0.7) * 0.03);
+      .setPosition(camX + lerp(across[0], across[1], near), y)
+      .setScale(unit(key) * lerp(size[0], size[1], near))
+      .setRotation(Math.sin(t * 0.7) * 0.025);
     for (const p of this.props) {
       const x = p.x + camX * (1 - PROP_SPEED);
       p.image.setX(x).setVisible(x > camX - 200 && x < camX + W + 200);

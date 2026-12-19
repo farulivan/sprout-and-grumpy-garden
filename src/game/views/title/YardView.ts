@@ -9,9 +9,12 @@ import { GROUND, H, W } from '../../../config';
 import { DOOR_X } from '../../../sim/yard';
 import { part, unit } from '../../art/bake';
 import type { FaceMood } from '../../art/face';
-import { FAR_P, FENCE_P, GROUND_BOTTOM, GROUND_TOP, MEADOW_P, TILE } from '../stage/art';
+import { FENCE_P, MEADOW_P } from '../stage/art';
+import { PROP_Y } from '../stage/StageWorldView';
 import { Air } from '../world/air';
+import { FAR_P } from '../world/land';
 import { Sky } from '../world/sky';
+import { GROUND_BOTTOM, GROUND_TOP, ROOTS, TILE } from '../world/turf';
 import { Weather, type Mood } from '../world/weather';
 
 export interface YardDepths {
@@ -90,7 +93,7 @@ export class YardView {
 
     for (const [x, key, size] of PROPS)
       this.land.push(
-        part(scene, key, x, GROUND - 12)
+        part(scene, key, x, PROP_Y)
           .setScale(unit(key) * size)
           .setDepth(depth.back + 0.6),
       );
@@ -126,7 +129,7 @@ export class YardView {
       const flower = i % 3 === 0,
         key = flower ? `flower-${(i * 3) % 5}` : `tuft-${i % 3}`,
         size = unit(key) * (0.7 + ((i * 11) % 6) * 0.07),
-        image = part(scene, key, x, GROUND - 2)
+        image = part(scene, key, x, ROOTS)
           .setScale(size)
           .setDepth(depth.ground + 0.01);
       this.ground.push(image);

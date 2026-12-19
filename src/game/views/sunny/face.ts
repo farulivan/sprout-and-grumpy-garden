@@ -245,20 +245,36 @@ function drawFeatures(c: Ctx, face: SunnyFace, blink: boolean) {
   drawMouth(c, face);
 }
 
+function drawPupil(c: Ctx) {
+  circle(c, 0, 0, 7.8);
+  c.fillStyle = radial(c, 0, 1, 8, ['#6b3d1c', '#3a2010', INK], 0, 3);
+  c.fill();
+  c.fillStyle = '#fff';
+  circle(c, -2.4, -3, 2.9);
+  c.fill();
+  circle(c, 2.8, 2.8, 1.3);
+  c.fill();
+}
+
+// The whole face in one drawing, for when he is far away. look: -1..1, which way his pupils go.
+export function drawWholeFace(c: Ctx, face: SunnyFace, look = 0) {
+  if (eyesOpen(face)) {
+    drawWhites(c, eyeSize(face));
+    for (const d of [-1, 1]) {
+      c.save();
+      c.translate(d * EYE.x + look * 4.4, EYE.y + 1.5);
+      drawPupil(c);
+      c.restore();
+    }
+  }
+  drawFeatures(c, face, false);
+}
+
 export function bakeSunnyFaces(scene: Scene) {
   for (const k of new Set(SUNNY_FACES.map(eyeSize)))
     bake(scene, `sunny-eyes-${k}`, 124, 104, 62, 52, (c) => drawWhites(c, k));
   for (const face of SUNNY_FACES)
     for (const blink of eyesOpen(face) ? [false, true] : [false])
       bake(scene, sunnyFaceKey(face, blink), 124, 104, 62, 52, (c) => drawFeatures(c, face, blink));
-  bake(scene, 'sunny-pupil', 22, 22, 11, 11, (c) => {
-    circle(c, 0, 0, 7.8);
-    c.fillStyle = radial(c, 0, 1, 8, ['#6b3d1c', '#3a2010', INK], 0, 3);
-    c.fill();
-    c.fillStyle = '#fff';
-    circle(c, -2.4, -3, 2.9);
-    c.fill();
-    circle(c, 2.8, 2.8, 1.3);
-    c.fill();
-  });
+  bake(scene, 'sunny-pupil', 22, 22, 11, 11, drawPupil);
 }

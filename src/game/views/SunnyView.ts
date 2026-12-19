@@ -141,7 +141,7 @@ export class SunnyView implements BossView {
 
     // ---- stem: a tapering ribbon from the soil to just under the head ----
     const x0 = b.baseX,
-      y0 = GROUND + 6,
+      y0 = GROUND - 3, // inside the heap of soil, which fades out below this
       cx = b.baseX + (hx - b.baseX) * 0.3,
       cy = (GROUND + hy) / 2 + 30,
       y1 = hy + 34;
